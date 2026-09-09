@@ -1,7 +1,7 @@
 [project]
 name = "paperboy"
 version = "0.1.0"
-description = "Scheduled personal notifier: feeds, listings, weather, finance and research delivered to Discord"
+description = "Scheduled personal notifier: pull from feeds, portals and the web, curate and summarize with LLMs, push to the destination of your choice"
 readme = "README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]

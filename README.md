@@ -1,6 +1,16 @@
 # paperboy
 
-A personal notifier that polls feeds and posts to Discord webhooks (or local markdown files) on a cron schedule.
+A personal notifier: it wakes up on a schedule, gathers whatever you told it to watch — RSS and
+YouTube feeds, real-estate listings, the weather, stock quotes, an open research question — and
+delivers the result to Discord (or a local file). Between those two ends sits an optional LLM
+curation step, so what lands in your channel is the handful of things worth reading rather than
+every item the feed happened to publish.
+
+It is a cron job, not a daemon: each run does its work, records what it saw, and exits.
+
+Every task is the same three-stage pipeline — **pull → process → push** — so sources and targets are
+independent. Any task type can post to any combination of targets, and a new source (Reddit, a
+mailing list) or target (Telegram, email) is one class, not a rewrite of the scheduler.
 
 ## Task types
 
@@ -11,9 +21,19 @@ A personal notifier that polls feeds and posts to Discord webhooks (or local mar
 - **Weather** — pulls the daily forecast from Open-Meteo (no API key) and posts a `wttr.in`-style plain-text report. `kind: smart` switches to a signal-only variant that only surfaces dangerous UV windows, significant rain, and σ-based apparent-temp / humidity anomalies vs the location's monthly climate normal.
 - **Finance** — yfinance quotes. `report` posts a periodic snapshot (current price, weekly change, 52w range); `monitor` posts intraday alerts when prices move past a `delta` threshold or cross a `price: [low, high]` band. Monitor rules are gated by exchange hours.
 
-RSS and Digest tasks support an optional LLM curate step that classifies items before posting.
+### Curation
 
-Each task can push to any combination of `discord` (webhook) and `file` (local markdown) targets.
+RSS and Digest tasks can carry a `curate` block: a plain-language description of what you care
+about, which an LLM applies to each batch of items before anything is posted. Curated tasks also
+keep a **coverage ledger** — a running topic-keyed record of what has already been sent, fed back
+into the next call so a story that has been covered seven times has to clear a higher bar than one
+appearing for the first time. Dormant topics age out into monthly rollups, which stay around as
+background context. See [LLM curation](#llm-curation-rssdigest) for the config.
+
+### Targets
+
+`discord` (webhook) and `file` (local markdown or JSONL, chosen by extension). Each task lists as
+many as it likes.
 
 ## Setup
 
