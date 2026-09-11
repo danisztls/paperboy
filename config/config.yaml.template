@@ -47,7 +47,7 @@ llm:                        # optional — LLM provider credentials / options
 curate:                     # optional — global defaults for LLM curation/filter (RSS/digest tasks)
   model:                    # model used for filtering
     provider: deepseek      # one of: deepseek, gemini, claude_cli
-    name: deepseek-v4-flash
+    name: deepseek-flash
     # provider: claude_cli # reuses the local `claude` CLI login; name: opus|sonnet|haiku|fable (or full id)
     # name: sonnet
     # reasoning: low        # optional — off|low|medium|high. Adapter ignores it on non-thinking models.
@@ -55,29 +55,29 @@ curate:                     # optional — global defaults for LLM curation/filt
                             # providers/llm/models.json lists known models + capabilities (unknown names = warning).
   # model:                  # array form: tries each in order, falls back on None response
   #   - provider: deepseek
-  #     name: deepseek-v4-flash
+  #     name: deepseek-flash
   #     reasoning: low
   #   - provider: gemini
-  #     name: gemini-2.5-flash
+  #     name: gemini-3.5-flash-lite
   language: "EN-US"         # language for the curate coverage briefing (default: EN-US; per-task 'language' overrides)
 
 research:                   # optional — global defaults for agentic research tasks
   model:                    # model(s) driving the research loop. Array form = fallback chain;
     - provider: deepseek    # DeepSeek primary, Gemini fallback (e.g. for prompts DeepSeek refuses).
-      name: deepseek-v4-flash
+      name: deepseek-flash
     - provider: gemini
-      name: gemini-2.5-flash
+      name: gemini-3.5-flash-lite
   # instructions: "..."     # extra guidance appended to the research agent's system prompt
 
 summarize:                  # optional — global defaults for LLM summarization
   model:
     provider: deepseek
-    name: deepseek-v4-flash
+    name: deepseek-flash
   # model:
   #   - provider: deepseek
-  #     name: deepseek-v4-flash
+  #     name: deepseek-flash
   #   - provider: gemini
-  #     name: gemini-2.5-flash
+  #     name: gemini-3.5-flash-lite
 
 tasks:
   # RSS task: fetches feeds and posts new entries as Discord embeds.
@@ -94,7 +94,7 @@ tasks:
     #   criteria: "Only keep items about AI and machine learning"
     #   model:               # optional; overrides curate.model
     #     provider: gemini
-    #     name: gemini-2.5-flash
+    #     name: gemini-3.5-flash-lite
     #     reasoning: low     # optional
     #   language: "PT-BR"    # optional; language for the coverage briefing; falls back to curate.language then EN-US
     #   instructions: "..."  # optional; extra instructions appended after the filter criteria
@@ -295,7 +295,7 @@ tasks:
           prompt: "Today's world news. Filter for signal > noise. Summarize with sources."
           # model:              # optional; overrides research.model (single spec or fallback list)
           #   provider: deepseek
-          #   name: deepseek-v4-flash
+          #   name: deepseek-flash
           #   reasoning: low    # optional
           # instructions: "..."  # optional; extra guidance for the research agent
           # max_steps: 6        # optional — hard cap on agent turns (termination guarantee)

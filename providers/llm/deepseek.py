@@ -11,7 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 from .base import LLMAdapter, LLMResponse, reasoning_level, timed_call
 
-DEFAULT_MODEL = "deepseek-v4-flash"
+DEFAULT_MODEL = "deepseek-flash"
 BASE_URL = "https://api.deepseek.com"
 log = logging.getLogger(__name__)
 

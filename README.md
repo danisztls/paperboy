@@ -157,8 +157,8 @@ An agentic loop that drives vasco's real search + `fetch`/`extract` over vascod 
 ```yaml
 research: # optional global default model(s); array form = fallback chain
   model:
-    - { provider: deepseek, name: deepseek-v4-flash }
-    - { provider: gemini, name: gemini-2.5-flash } # fallback, e.g. for prompts DeepSeek refuses
+    - { provider: deepseek, name: deepseek-flash }
+    - { provider: gemini, name: gemini-3.5-flash-lite } # fallback, e.g. for prompts DeepSeek refuses
 
 tasks:
   - name: world-news
@@ -241,7 +241,7 @@ curate:
   criteria: "Only keep items about AI and machine learning"
   model: # optional; overrides global curate.model
     provider: deepseek # one of: deepseek, gemini
-    name: deepseek-v4-flash
+    name: deepseek-flash
     reasoning: low # optional: off|low|medium|high (only for thinking-capable models)
   language: "PT-BR" # optional; language for the coverage briefing (topic states)
   explain: true # optional; use filter_reason as item body

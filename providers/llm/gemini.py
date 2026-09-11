@@ -8,7 +8,7 @@ from pydantic import BaseModel, ValidationError
 
 from .base import LLMAdapter, LLMResponse, reasoning_level, timed_call
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.8-flash"
 log = logging.getLogger(__name__)
 
 # Thinking budget per effort level. Provider-specific; tune as new models land.

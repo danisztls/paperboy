@@ -4,8 +4,8 @@ urls:
 
 models:
   - provider: deepseek           # one of: deepseek, gemini, claude_cli
-    model: deepseek-v4-flash
+    model: deepseek-flash
   - provider: gemini
-    model: gemini-2.5-flash
+    model: gemini-3.5-flash-lite
   # - provider: claude_cli       # reuses the local `claude` CLI login
   #   model: sonnet
