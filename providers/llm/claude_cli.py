@@ -6,9 +6,9 @@
 A third LLM provider beside DeepSeek and Gemini. Its point is auth: `claude`
 reuses the user's existing Claude Code login (subscription OAuth), so curate /
 summarize / research can run on Claude models without provisioning an Anthropic
-API key. As of 2026-06-15 programmatic use (`claude -p`) draws from a separate
-monthly credit pool metered at API rates — so this is not "free" the way
-interactive use is, and the adapter logs `total_cost_usd` per call.
+API key. On a plan login `claude -p` draws from the plan's usage limits, shared with
+interactive use. The adapter logs `total_cost_usd` per call, which is the CLI's
+client-side estimate at API rates, not a charge on the plan.
 
 Single-shot per call via `--print`: paperboy drives any agentic loop (curate's
 corroboration turns arrive as the `messages` conversation), so the CLI itself runs
