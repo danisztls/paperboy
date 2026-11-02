@@ -9,6 +9,7 @@ Source implementations. Each implements `pipeline.Source` and returns `PullResul
 A `youtube` pull item is **not** a separate source — `config.get_feeds` expands it into a `feed` dict (URL built from `channel_id`), so it flows through `RSSSource` unchanged. See `config/CLAUDE.md`.
 
 - `feed_title` resolves `cfg.name → parsed.feed.title → url` and propagates through `PullResult.name` onto the feed dict in state.
+- A recognized feed with no entries is a successful pull, not a parse failure. feedparser flags `NonXMLContentType` on every feed here because it gets bytes with no Content-Type header, so that flag alone doesn't count as an error. HTML and truncated bodies still return `None`.
 - `current_items` dicts include `source_date` (ISO8601) when the entry has a pubDate/updated date.
 - Entry ID is `entry.link`; entries with no link or older than 7 days are skipped.
 - Bodies are HTML-stripped (BeautifulSoup `get_text`), truncated to 512 chars, Markdown-escaped.

@@ -129,7 +129,12 @@ async def get_new_entries(
         feedparser.parse, content, response_headers={"content-location": url}
     )
 
-    if parsed.bozo and not parsed.entries:
+    # We parse bytes without a Content-Type header, so feedparser flags NonXMLContentType on
+    # every feed. Only a recognized feed format with no other error is a valid empty feed.
+    is_empty_feed = parsed.get("version") and isinstance(
+        parsed.get("bozo_exception"), feedparser.NonXMLContentType
+    )
+    if parsed.bozo and not parsed.entries and not is_empty_feed:
         log.warning("Failed to parse feed %s: %s", url, parsed.bozo_exception)
         return None
 
