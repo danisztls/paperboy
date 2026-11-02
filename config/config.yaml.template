@@ -35,9 +35,10 @@ retention:                  # optional — disk retention for logs and eval trac
   # days: 30               # delete files under <state_dir>/{logs,evals}/ older than this (default: 30; 0 disables)
 
 llm:                        # optional — LLM provider credentials / options
-  api_key:                  # per-provider API keys (omit to read from $DEEPSEEK_API_KEY / $GEMINI_API_KEY env var)
+  api_key:                  # per-provider API keys (omit to read from $DEEPSEEK_API_KEY / $GEMINI_API_KEY / $ANTHROPIC_API_KEY env var)
     deepseek: !secret deepseek_api_key
     # gemini: !secret gemini_api_key
+    # anthropic: !secret anthropic_api_key
     # claude_cli: !secret anthropic_api_key   # OPTIONAL and usually omitted. The claude_cli provider
                             # reuses your existing Claude Code login (subscription OAuth) by default; set
                             # this ONLY to bill the Anthropic API directly instead. On a plan login,
@@ -45,8 +46,10 @@ llm:                        # optional — LLM provider credentials / options
 
 curate:                     # optional — global defaults for LLM curation/filter (RSS/digest tasks)
   model:                    # model used for filtering
-    provider: deepseek      # one of: deepseek, gemini, claude_cli
+    provider: deepseek      # one of: deepseek, gemini, anthropic, claude_cli
     name: deepseek-flash
+    # provider: anthropic  # Claude via the API, billed per token; names are full ids (see providers/llm/models.json)
+    # name: claude-opus-5-5
     # provider: claude_cli # reuses the local `claude` CLI login; name: opus|sonnet|haiku|fable (or full id)
     # name: sonnet
     # reasoning: low        # optional — off|low|medium|high. Adapter ignores it on non-thinking models.

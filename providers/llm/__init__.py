@@ -108,6 +108,10 @@ def get_adapter(provider: str | None = None, api_key: str | None = None) -> LLMA
         from providers.llm.gemini import GeminiAdapter
 
         return GeminiAdapter(api_key=api_key)
+    if provider == "anthropic":
+        from providers.llm.anthropic import AnthropicAdapter
+
+        return AnthropicAdapter(api_key=api_key)
     if provider == "claude_cli":
         from providers.llm.claude_cli import ClaudeCliAdapter
 

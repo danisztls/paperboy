@@ -19,6 +19,16 @@
     "deepseek-chat": {"thinking": false, "deprecated": true},
     "deepseek-reasoner": {"thinking": true, "deprecated": true}
   },
+  "anthropic": {
+    "claude-fable-5-1": {"thinking": true},
+    "claude-fable-5": {"thinking": true},
+    "claude-opus-5-5": {"thinking": true},
+    "claude-opus-5": {"thinking": true},
+    "claude-opus-4-8": {"thinking": true},
+    "claude-sonnet-5-5": {"thinking": true},
+    "claude-sonnet-5": {"thinking": true},
+    "claude-haiku-5-5": {"thinking": true}
+  },
   "claude_cli": {
     "opus": {"thinking": true},
     "sonnet": {"thinking": true},

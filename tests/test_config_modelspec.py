@@ -23,6 +23,15 @@ def test_modelspec_reasoning_optional():
     assert s.reasoning is None
 
 
+def test_modelspec_accepts_anthropic():
+    s = ModelSpec.model_validate(
+        {"provider": "anthropic", "name": "claude-opus-5-5", "reasoning": "high"}
+    )
+    assert s.provider == "anthropic"
+    assert s.name == "claude-opus-5-5"
+    assert s.reasoning == "high"
+
+
 def test_modelspec_accepts_claude_cli():
     s = ModelSpec.model_validate({"provider": "claude_cli", "name": "sonnet", "reasoning": "high"})
     assert s.provider == "claude_cli"

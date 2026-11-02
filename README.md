@@ -240,7 +240,7 @@ Add a `curate` block to any RSS or Digest task to classify items before posting:
 curate:
   criteria: "Only keep items about AI and machine learning"
   model: # optional; overrides global curate.model
-    provider: deepseek # one of: deepseek, gemini
+    provider: deepseek # one of: deepseek, gemini, anthropic, claude_cli
     name: deepseek-flash
     reasoning: low # optional: off|low|medium|high (only for thinking-capable models)
   language: "PT-BR" # optional; language for the coverage briefing (topic states)

@@ -3,9 +3,11 @@ urls:
   - https://example.com/some-article              # article (fetched + summarized)
 
 models:
-  - provider: deepseek           # one of: deepseek, gemini, claude_cli
+  - provider: deepseek           # one of: deepseek, gemini, anthropic, claude_cli
     model: deepseek-flash
   - provider: gemini
     model: gemini-3.5-flash-lite
+  # - provider: anthropic        # Claude via the API; reads $ANTHROPIC_API_KEY
+  #   model: claude-opus-5-5
   # - provider: claude_cli       # reuses the local `claude` CLI login
   #   model: sonnet

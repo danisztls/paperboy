@@ -16,6 +16,7 @@ dependencies = [
     "google-genai>=2.2.0",
     "rich>=13.0",
     "yfinance>=0.2.40",
+    "anthropic>=2.3.0",
 ]
 
 [project.scripts]

@@ -24,6 +24,8 @@ Fixtures live in `tests/fixtures/` (`feed_basic.xml`, `feed_b.xml`, `article_bas
 - `main.prune_old_files` retention sweep.
 - `claude_cli` adapter (`test_claude_cli_adapter.py`): the subprocess boundary is faked (`shutil.which` stubbed + `asyncio.create_subprocess_exec` → `_FakeProc`), asserting argv construction (hermetic flags, `--system-prompt`/`--effort` conditionals, no `--json-schema`), the `messages`→system+body render, structured parse + trace keys, env auth-stripping, prompt-over-stdin, and fail-open paths. No real `claude` call.
 
+- `anthropic` adapter (`test_anthropic_adapter.py`): the HTTP transport is faked beneath the real SDK (`httpx2.MockTransport` returning an SSE stream), asserting the JSON body sent (reasoning→thinking/effort mapping, `messages`→system fold + `cache_control`, native `output_config.format` schemas for the real response models, the `fallbacks` opt-in per model) and the fail-open paths (refusal, invalid or constraint-violating JSON, HTTP errors). No real API call.
+
 ## Not covered
 
 - Real-estate task (vasco realestate adapter).
