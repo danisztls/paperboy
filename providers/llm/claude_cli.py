@@ -250,7 +250,8 @@ class ClaudeCliAdapter(LLMAdapter):
         # loop's differently-typed turns), and --json-schema is intentionally not used.
         body = (
             f"{body}\n\nRespond with ONLY a single JSON object matching this schema "
-            f"(no markdown fences, no commentary):\n{schema}"
+            f"(no markdown fences, no commentary). Fill in the fields with your actual "
+            f"answer; never repeat the schema itself:\n{schema}"
         )
         argv = self._build_argv(model=_model, system=system, reasoning=reasoning)
         envelope, elapsed = await timed_call(log, "ClaudeCode", lambda: self._run(argv, body))

@@ -207,6 +207,7 @@ async def test_complete_structured_happy_path_and_trace(monkeypatch):
     # no --json-schema; schema rides the stdin body
     assert "--json-schema" not in captured["args"]
     assert "JSON object matching this schema" in proc.stdin_input.decode()
+    assert "never repeat the schema itself" in proc.stdin_input.decode()
     assert "classify this" in proc.stdin_input.decode()
     # trace mirrors the deepseek key set
     assert trace["latency_s"] == 1.5
