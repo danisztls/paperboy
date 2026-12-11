@@ -197,7 +197,14 @@ async def test_reasoning_summary_is_captured():
 
 
 @pytest.mark.parametrize(
-    "model", ["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]
+    "model",
+    [
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+    ],
 )
 async def test_fallback_models_opt_into_server_side_fallback(model):
     api = _Api(_sse([{"type": "text", "text": "ok"}], model=model))

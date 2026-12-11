@@ -17,7 +17,13 @@ MAX_TOKENS = 64000
 OFF_EFFORT = "low"
 # Models that accept server-side refusal fallback; Haiku 5.5 has none.
 _SERVER_FALLBACK_MODELS = frozenset(
-    {"claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
+    {
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-sonnet-5-5",
+    }
 )
 _SERVER_FALLBACK_BETA = "server-side-fallback-2026-07-01"
 log = logging.getLogger(__name__)
