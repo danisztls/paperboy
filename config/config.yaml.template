@@ -80,6 +80,10 @@ summarize:                  # optional — global defaults for LLM summarization
   #     name: deepseek-flash
   #   - provider: gemini
   #     name: gemini-3.5-flash-lite
+  # languages: [en, pt]       # optional — preferred YouTube transcript languages, most preferred
+  #                           # first: original language if listed > first listed language with a
+  #                           # track > original. Unset = vascod's default (original language).
+  #                           # Overridable per task/feed under their `summarize:` dict.
 
 tasks:
   # RSS task: fetches feeds and posts new entries as Discord embeds.
@@ -124,6 +128,7 @@ tasks:
     # summarize:             # long form: 'true' is implicit when using extra options
     #   language: "PT-BR"   # optional — override language for summaries (falls back to curate.language or EN-US)
     #   instructions: "Ignore marketing claims and focus on what was demonstrated/proved."  # optional
+    #   languages: [en]     # optional — preferred YouTube transcript languages (overrides global summarize.languages)
     pull:
       - feed:
           name: My Feed

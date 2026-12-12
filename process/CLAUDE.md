@@ -28,8 +28,8 @@ Pure functions used by `pull/feed.py` during feed parsing:
 paperboy **no longer imports vasco as a library** — it is a thin client of `vascod`, the resident vasco daemon (`vasco serve`), reached over a UNIX socket (`$XDG_RUNTIME_DIR/vasco/vascod.sock`, overridable via `VASCO_SERVICE_SOCKET`). This module vendors a ~40-line stdlib socket client (length-prefixed JSON, mirroring `vasco/service/protocol.py`); `PROTOCOL_VERSION` is vendored and a mismatch is logged. The public function signatures are unchanged — only the transport moved.
 
 - `configure()` — **no-op** retained for call-site compatibility (Config + Cache now live in vascod, not in paperboy's process).
-- `fetch_content(url, refresh=False)` → `(markdown, og_image) | None` — sends `{op:"fetch"}`; used by `summarize_items` during batch summarization.
-- `fetch_content_with_title(url, refresh=False)` → `(markdown, title, og_image, is_youtube) | None` — used by CLI `--summarize`, `--get-content`, and benchmark.
+- `fetch_content(url, refresh=False, languages=None)` → `(markdown, og_image) | None` — sends `{op:"fetch"}`; used by `summarize_items` during batch summarization. `languages` (preferred YouTube transcript languages, most preferred first) is sent only when set; vascod then picks original language if listed > first listed language with a track > original, and skips its cache for that fetch. Unset → vascod's `adapters.youtube.languages` default.
+- `fetch_content_with_title(url, refresh=False, languages=None)` → `(markdown, title, og_image, is_youtube) | None` — used by CLI `--summarize`, `--get-content`, and benchmark.
 - `fetch_raw_html(url, mode="auto")` → `str | None` — sends `raw=True`; returns the original HTML.
 - `fetch_listings(url, refresh=False)` → full envelope `| None` — real-estate listings (gated on `mode_used == "realestate"`); listings in `env["quality"]["listings"]`.
 
@@ -37,7 +37,7 @@ The daemon runs the same `mode="auto"` pipeline (HTTP-first, escalating to the s
 
 ## `summarize.py` — LLM summarization
 
-- `summarize_items(items, cfg_by_id, handle, ...)` — the batch stage over `Item`s: fetches article content concurrently via `_vasco.fetch_content` (falling back to the feed body), calls `summarize_entry` per item, dedups by URL, fills `Item.image` from the article's og:image when the item had none, and records each call to the collector. `cfg_by_id` maps item id → (language, instructions).
+- `summarize_items(items, cfg_by_id, handle, ...)` — the batch stage over `Item`s: fetches article content concurrently via `_vasco.fetch_content` (falling back to the feed body), calls `summarize_entry` per item, dedups by URL, fills `Item.image` from the article's og:image when the item had none, and records each call to the collector. `cfg_by_id` maps item id → (language, instructions); `languages_by_id` maps item id → preferred transcript languages for the vascod fetch. The summary language is independent: `language` unset still mirrors whatever transcript language was fetched.
 - `summarize_entry(title, body, adapter, ...)` summarizes a feed entry.
 - `summarize_transcript(title, transcript, adapter, ...)` summarizes a YouTube transcript.
 - `run_summarize(url, adapter, model, language)` — CLI `--summarize` entry point. Fetches via `_vasco`, routes YouTube vs article, prints summary.

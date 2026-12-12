@@ -113,17 +113,28 @@ def _ok_or_none(env: dict[str, Any] | None, url: str) -> dict[str, Any] | None:
     return env
 
 
-async def fetch_content(url: str, *, refresh: bool = False) -> tuple[str, str | None] | None:
-    env = _ok_or_none(await _request("fetch", url=url, refresh=refresh), url)
+def _fetch_params(refresh: bool, languages: list[str] | None) -> dict[str, Any]:
+    """`fetch` op params; `languages` (preferred YouTube transcript languages)
+    is sent only when set, so vascod's configured default applies otherwise."""
+    params: dict[str, Any] = {"refresh": refresh}
+    if languages is not None:
+        params["languages"] = list(languages)
+    return params
+
+
+async def fetch_content(
+    url: str, *, refresh: bool = False, languages: list[str] | None = None
+) -> tuple[str, str | None] | None:
+    env = _ok_or_none(await _request("fetch", url=url, **_fetch_params(refresh, languages)), url)
     if env is None:
         return None
     return env["markdown"], env.get("image")
 
 
 async def fetch_content_with_title(
-    url: str, *, refresh: bool = False
+    url: str, *, refresh: bool = False, languages: list[str] | None = None
 ) -> tuple[str, str, str | None, bool] | None:
-    env = _ok_or_none(await _request("fetch", url=url, refresh=refresh), url)
+    env = _ok_or_none(await _request("fetch", url=url, **_fetch_params(refresh, languages)), url)
     if env is None:
         return None
     is_youtube = env.get("mode_used") == "youtube"

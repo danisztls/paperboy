@@ -77,6 +77,27 @@ async def test_fetch_content_maps_markdown_and_image(
     assert captured["params"] == {"url": "https://x.test", "refresh": True}
 
 
+async def test_fetch_content_sends_languages_only_when_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sock = tmp_path / "vascod.sock"
+    monkeypatch.setenv("VASCO_SERVICE_SOCKET", str(sock))
+
+    captured: dict[str, Any] = {}
+
+    def responder(req: dict) -> dict:
+        captured.update(req)
+        return _ok({"markdown": "t", "mode_used": "youtube"})(req)
+
+    async with _stub_daemon(sock, responder):
+        await _vasco.fetch_content("https://youtu.be/x", languages=["pt", "en"])
+    assert captured["params"]["languages"] == ["pt", "en"]
+
+    async with _stub_daemon(sock, responder):
+        await _vasco.fetch_content("https://youtu.be/x")
+    assert "languages" not in captured["params"]
+
+
 async def test_fetch_content_with_title_detects_youtube(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

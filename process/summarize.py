@@ -65,17 +65,19 @@ async def summarize_items(
     *,
     collector=None,
     analysis: bool = False,
+    languages_by_id: dict[str, list[str]] | None = None,
 ) -> list[Item]:
     """Replace .summary on items that have fetchable content or a body, concurrently.
 
     `cfg_by_id` maps item id → (language, instructions); language None lets the
-    LLM mirror the content's language. Also fills Item.image with the article's
+    LLM mirror the content's language. `languages_by_id` maps item id → preferred
+    YouTube transcript languages, passed to vascod (absent → vascod's default). Also fills Item.image with the article's
     og:image when the item had no image yet, piggybacking on the content fetch
     vasco already performed.
     """
 
     async def _get_content(e: Item) -> tuple[str, str | None]:
-        fetched = await fetch_content(e.url)
+        fetched = await fetch_content(e.url, languages=(languages_by_id or {}).get(e.id))
         if fetched:
             return fetched
         return e.body, None
@@ -179,9 +181,13 @@ async def summarize_transcript(
 
 
 async def run_summarize(
-    url: str, adapter: LLMAdapter, model: str | None, language: str = "EN-US"
+    url: str,
+    adapter: LLMAdapter,
+    model: str | None,
+    language: str = "EN-US",
+    languages: list[str] | None = None,
 ) -> None:
-    result = await fetch_content_with_title(url, refresh=True)
+    result = await fetch_content_with_title(url, refresh=True, languages=languages)
     if not result:
         log.error("Could not fetch content for %s", url)
         sys.exit(1)
@@ -203,8 +209,8 @@ async def run_summarize(
         sys.exit(1)
 
 
-async def run_get_content(url: str) -> None:
-    result = await fetch_content_with_title(url, refresh=True)
+async def run_get_content(url: str, languages: list[str] | None = None) -> None:
+    result = await fetch_content_with_title(url, refresh=True, languages=languages)
     if not result:
         log.error("Could not fetch content for %s", url)
         sys.exit(1)

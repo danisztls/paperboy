@@ -314,7 +314,23 @@ def _mode_summarize(args: argparse.Namespace) -> None:
         sys.exit(1)
     language = (config.get("curate") or {}).get("language") or "EN-US"
     asyncio.run(
-        run_summarize(args.summarize, adapter=handle.adapter, model=handle.model, language=language)
+        run_summarize(
+            args.summarize,
+            adapter=handle.adapter,
+            model=handle.model,
+            language=language,
+            languages=(config.get("summarize") or {}).get("languages"),
+        )
+    )
+
+
+def _mode_get_content(args: argparse.Namespace) -> None:
+    config_path, _ = resolve_paths(args)
+    config = load_config(config_path)
+    asyncio.run(
+        run_get_content(
+            args.get_content, languages=(config.get("summarize") or {}).get("languages")
+        )
     )
 
 
@@ -416,7 +432,7 @@ def main():
     elif args.summarize:
         _mode_summarize(args)
     elif args.get_content:
-        asyncio.run(run_get_content(args.get_content))
+        _mode_get_content(args)
     else:
         asyncio.run(_async_main(args))
 

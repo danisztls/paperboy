@@ -165,6 +165,9 @@ async def _summarize_stage(
 ) -> list[Item]:
     """Build per-item summarize config and run summarize_items; returns updated items."""
     cfg_by_id: dict[str, tuple[str | None, str | None]] = {}
+    languages_by_id: dict[str, list[str]] = {}
+    global_languages = (ctx.config.get("summarize") or {}).get("languages")
+    task_languages = task_summarize.get("languages") if isinstance(task_summarize, dict) else None
     for fc in feed_cfgs:
         url = fc["url"]
         if fetch_map.get(url) is None:
@@ -179,8 +182,18 @@ async def _summarize_stage(
         else:
             sum_lang = None
             sum_instructions = None
+        # Preferred YouTube transcript languages: feed → task → global.
+        feed_languages = (
+            feed_summarize.get("languages") if isinstance(feed_summarize, dict) else None
+        )
+        languages = next(
+            (x for x in (feed_languages, task_languages, global_languages) if x is not None),
+            None,
+        )
         for item in items_per_feed.get(url, []):
             cfg_by_id[item.id] = (sum_lang, sum_instructions)
+            if languages is not None:
+                languages_by_id[item.id] = languages
 
     to_summarize = [it for it in all_new_items if it.id in cfg_by_id]
     if not to_summarize:
@@ -191,6 +204,7 @@ async def _summarize_stage(
         ctx.llm.summarize,
         collector=ctx.collector,
         analysis=ctx.analysis,
+        languages_by_id=languages_by_id,
     )
     by_id = {it.id: it for it in summarized}
     return [by_id.get(it.id, it) for it in all_new_items]

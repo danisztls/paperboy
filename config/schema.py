@@ -168,6 +168,7 @@ class _GlobalResearch(BaseModel):
 class _GlobalSummarize(BaseModel):
     model_config = ConfigDict(extra="forbid")
     model: ModelSpecList = None
+    languages: list[str] | None = None
 
 
 # --- Scoped heuristic blocks (global / task / feed) ---
@@ -243,6 +244,7 @@ class _Summarize(BaseModel):
     model_config = ConfigDict(extra="forbid")
     language: str | None = None
     instructions: str | None = None
+    languages: list[str] | None = None
 
 
 class _FeedCurate(BaseModel):
