@@ -377,10 +377,21 @@ class _PushDiscordItem(BaseModel):
     wrap: bool = True
 
 
+class _PushInboxItem(BaseModel):
+    """A notification inbox's publish API. url and token fall back to INBOX_URL / INBOX_TOKEN."""
+
+    model_config = ConfigDict(extra="forbid")
+    channel: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
+    url: str | None = None
+    token: str | None = None
+    priority: int | None = Field(default=None, ge=1, le=5)
+
+
 class _PushItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     discord: _PushDiscordItem | None = None
     file: str | None = None
+    inbox: _PushInboxItem | None = None
 
     @field_validator("file")
     @classmethod
@@ -395,7 +406,9 @@ class _PushItem(BaseModel):
     @model_validator(mode="after")
     def _has_target(self):
         if not self.model_fields_set:
-            raise ValueError("each push item must have a target key (e.g. 'discord', 'file')")
+            raise ValueError(
+                "each push item must have a target key (e.g. 'discord', 'file', 'inbox')"
+            )
         return self
 
 

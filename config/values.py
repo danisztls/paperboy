@@ -117,6 +117,10 @@ def get_discord_cfg(task_cfg: dict) -> dict:
     return next((item["discord"] for item in task_cfg.get("push", []) if "discord" in item), {})
 
 
+def get_inbox_cfg(task_cfg: dict) -> dict:
+    return next((item["inbox"] for item in task_cfg.get("push", []) if "inbox" in item), {})
+
+
 def get_research_cfg(task_cfg: dict) -> dict:
     return next((item["research"] for item in task_cfg.get("pull", []) if "research" in item), {})
 

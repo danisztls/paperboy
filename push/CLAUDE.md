@@ -11,6 +11,15 @@ Target implementations. Each implements `pipeline.Target.push(ctx, cfg, session)
 
 All use `_post_webhook` which retries once on 429.
 
+## `inbox.py` — notification inbox targets
+
+Posts to the publish API of the inbox at `~/Dev/web/inbox` (`POST <url>/<channel>`, bearer token; its `docs/publishing.md` is the contract). The push block is `inbox: {channel, url?, token?, priority?}`; `url` and `token` fall back to `INBOX_URL` / `INBOX_TOKEN`. Fields are cut to the inbox's limits (title 250 characters, body 32 KB) rather than refused.
+
+- `InboxItemTarget` — each item as one message, oldest first: title, body, source, the item's URL as its one link, `published` as `time`. A refused item is logged and returned as failed; the rest still post.
+- `InboxDigestTarget` — the memory digest as one message, titled `<task> · <date>`, paragraphs in Markdown with `### section` headings and citation links.
+
+Both retry once on 429. Callers run them alongside Discord like the file target, ignoring their failures, so a broken inbox never re-posts to Discord.
+
 ## `file.py` — file-based targets
 
 Path is expanded (`~`, env vars) and parent dirs are created on first write. The file extension picks the format: `.md` for markdown (default behavior), `.jsonl` for one JSON object per line. Anything else fails at config validation.

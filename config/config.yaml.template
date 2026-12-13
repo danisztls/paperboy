@@ -168,6 +168,10 @@ tasks:
           # format: markdown   # optional — 'markdown' posts "## [Title](url)\nbody"; default 'embed'
           # wrap: false        # optional — disable line wrapping at 120 chars (default: true)
       # - file: "~/notes/my-feeds.md"  # optional — also append new items to a local file (.md or .jsonl)
+      # - inbox:                         # optional — also post to the notification inbox
+      #     channel: news                #   url/token default to INBOX_URL / INBOX_TOKEN
+      #     token: !secret inbox_token
+      #     # priority: 2                # 1–2 arrive silently
 
   # Digest task: like RSS task but all passing entries from all feeds are collected
   # and posted as a single text message (splits into multiple if the 2000-char limit is hit).

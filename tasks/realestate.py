@@ -6,12 +6,13 @@
 import logging
 from dataclasses import replace as dc_replace
 
-from config import get_discord_cfg, get_file_path, get_realestate_cfgs, parse_color
+from config import get_discord_cfg, get_file_path, get_inbox_cfg, get_realestate_cfgs, parse_color
 from config.scope import layer_dict
 from pipeline import Item, PushContext
 from pull.realestate import pull_realestate
 from push.discord import DiscordEmbedTarget, DiscordMarkdownTarget
 from push.file import FileItemTarget
+from push.inbox import InboxItemTarget
 from tasks.context import RunContext
 from util import utc_now_iso
 
@@ -71,6 +72,8 @@ async def process_realestate_task(task_cfg: dict, state: dict, ctx: RunContext) 
             log.info("[%s] Posted %d listing(s) to Discord", task_name, posted)
         if get_file_path(task_cfg):
             await FileItemTarget().push(push_ctx, task_cfg, ctx.session)
+        if get_inbox_cfg(task_cfg):
+            await InboxItemTarget().push(push_ctx, task_cfg, ctx.session)
 
     new_realestate_state = dict(realestate_state)
     for url, result in results.items():

@@ -12,6 +12,7 @@ from config import (
     get_discord_cfg,
     get_feeds,
     get_file_path,
+    get_inbox_cfg,
     is_youtube_feed_url,
     parse_color,
     parse_period,
@@ -28,6 +29,7 @@ from push.discord import (
     DiscordMarkdownTarget,
 )
 from push.file import FileDigestTarget, FileItemTarget
+from push.inbox import InboxDigestTarget, InboxItemTarget
 from tasks.context import RunContext
 from tasks.due import DEFAULT_PERIOD, due_feeds
 from tasks.feed_state import build_feed_task_state
@@ -273,6 +275,8 @@ async def _push_stage(
         log.info("[%s] Posted digest to Discord", task_name)
         if get_file_path(task_cfg):
             await FileDigestTarget().push(push_ctx, task_cfg, ctx.session)
+        if get_inbox_cfg(task_cfg):
+            await InboxDigestTarget().push(push_ctx, task_cfg, ctx.session)
         return failed_ids
 
     target: DiscordEmbedTarget | DiscordMarkdownTarget
@@ -286,6 +290,8 @@ async def _push_stage(
         log.info("[%s] Posted %d item(s) to Discord", task_name, posted)
     if get_file_path(task_cfg):
         await FileItemTarget().push(push_ctx, task_cfg, ctx.session)
+    if get_inbox_cfg(task_cfg):
+        await InboxItemTarget().push(push_ctx, task_cfg, ctx.session)
     return failed_ids
 
 
