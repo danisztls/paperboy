@@ -2,7 +2,7 @@
 
 A personal notifier: it wakes up on a schedule, gathers whatever you told it to watch — RSS and
 YouTube feeds, real-estate listings, the weather, stock quotes, an open research question — and
-delivers the result to Discord (or a local file). Between those two ends sits an optional LLM
+delivers the result to Discord or a notification inbox (and optionally a local file). Between those two ends sits an optional LLM
 curation step, so what lands in your channel is the handful of things worth reading rather than
 every item the feed happened to publish.
 
@@ -32,8 +32,10 @@ background context. See [LLM curation](#llm-curation-rssdigest) for the config.
 
 ### Targets
 
-`discord` (webhook) and `file` (local markdown or JSONL, chosen by extension). Each task lists as
-many as it likes.
+`discord` (webhook), `inbox` (a notification inbox's publish API: `POST <url>/<channel>` with a
+bearer token) and `file` (local markdown or JSONL, chosen by extension). Each task lists as many as
+it likes, and needs at least `discord` or `inbox`. The first of those two listed is the primary:
+items it fails to post are retried next run, and the other targets only get what it delivered.
 
 ## Setup
 

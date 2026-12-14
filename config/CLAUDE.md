@@ -10,7 +10,7 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 
 - `Period` dataclass + `parse_period`, `parse_color`.
 - `task_kind` (returns explicit `kind:` key if present; otherwise infers from the `pull` list: `realestate`/`research`/`weather`/`finance` item → that kind, else feeds).
-- Accessors over raw config dicts: `get_feeds` (expands `youtube` sugar), `get_realestate_cfgs`, `get_discord_cfg`, `get_research_cfg`, `get_weather_cfg`, `get_finance_cfg`, `get_file_path`, `get_api_key_for_provider`.
+- Accessors over raw config dicts: `get_feeds` (expands `youtube` sugar), `get_realestate_cfgs`, `get_discord_cfg`, `get_inbox_cfg`, `get_research_cfg`, `get_weather_cfg`, `get_finance_cfg`, `get_file_path`, `get_api_key_for_provider`.
 - `is_youtube_feed_url` (URL-prefix test gating the `youtube:` scope).
 
 ## `schema.py` — Pydantic validation

@@ -11,8 +11,6 @@ from datetime import UTC, datetime
 from config import (
     get_discord_cfg,
     get_feeds,
-    get_file_path,
-    get_inbox_cfg,
     is_youtube_feed_url,
     parse_color,
     parse_period,
@@ -23,14 +21,8 @@ from pipeline import Citation, CoverageUpdate, CurateResult, Item, MemoryParagra
 from process.curate import curate_items
 from process.summarize import summarize_items
 from pull.feed import RSSSource
-from push.discord import (
-    DiscordDigestTarget,
-    DiscordEmbedTarget,
-    DiscordMarkdownTarget,
-)
-from push.file import FileDigestTarget, FileItemTarget
-from push.inbox import InboxDigestTarget, InboxItemTarget
 from tasks.context import RunContext
+from tasks.delivery import deliver
 from tasks.due import DEFAULT_PERIOD, due_feeds
 from tasks.feed_state import build_feed_task_state
 from util import utc_now_iso
@@ -254,49 +246,8 @@ def _select_passing(
     return passing, all_new_items, None, {}, None
 
 
-async def _push_stage(
-    *,
-    kind: str,
-    task_cfg: dict,
-    passing: list[Item],
-    memory_paragraphs: list[MemoryParagraph] | None,
-    cite_map: dict[int, Citation],
-    task_name: str,
-    ctx: RunContext,
-) -> set[str] | None:
-    """Pick target by kind + format and push. Returns failed_ids, or None if a digest post failed."""
-    push_ctx = PushContext(items=passing, memory=memory_paragraphs, cite_map=cite_map)
-    if kind == "digest":
-        try:
-            failed_ids = await DiscordDigestTarget().push(push_ctx, task_cfg, ctx.session)
-        except Exception:
-            log.error("[%s] Failed to post digest — state not saved", task_name)
-            return None
-        log.info("[%s] Posted digest to Discord", task_name)
-        if get_file_path(task_cfg):
-            await FileDigestTarget().push(push_ctx, task_cfg, ctx.session)
-        if get_inbox_cfg(task_cfg):
-            await InboxDigestTarget().push(push_ctx, task_cfg, ctx.session)
-        return failed_ids
-
-    target: DiscordEmbedTarget | DiscordMarkdownTarget
-    if get_discord_cfg(task_cfg).get("format") == "markdown":
-        target = DiscordMarkdownTarget()
-    else:
-        target = DiscordEmbedTarget()
-    failed_ids = await target.push(push_ctx, task_cfg, ctx.session)
-    posted = len(passing) - len(failed_ids)
-    if posted > 0:
-        log.info("[%s] Posted %d item(s) to Discord", task_name, posted)
-    if get_file_path(task_cfg):
-        await FileItemTarget().push(push_ctx, task_cfg, ctx.session)
-    if get_inbox_cfg(task_cfg):
-        await InboxItemTarget().push(push_ctx, task_cfg, ctx.session)
-    return failed_ids
-
-
 async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dict:
-    """Pull RSS feeds, optionally summarize/curate, push to Discord. Returns {task_name: task_state}."""
+    """Pull RSS feeds, optionally summarize/curate, push to the task's targets. Returns {task_name: task_state}."""
     task_name = task_cfg["name"]
     curate_cfg = task_cfg.get("curate") or None
     explain = bool(curate_cfg.get("explain")) if curate_cfg else False
@@ -361,14 +312,9 @@ async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dic
             return {}
 
         # --- Push ---
-        failed_ids = await _push_stage(
-            kind=kind,
-            task_cfg=task_cfg,
-            passing=passing,
-            memory_paragraphs=memory_paragraphs,
-            cite_map=cite_map,
-            task_name=task_name,
-            ctx=ctx,
+        push_ctx = PushContext(items=passing, memory=memory_paragraphs, cite_map=cite_map)
+        failed_ids = await deliver(
+            ctx, task_cfg, push_ctx, task_name, mode="digest" if kind == "digest" else "items"
         )
         if failed_ids is None:
             return {}

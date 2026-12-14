@@ -17,13 +17,18 @@ def _base_task_cfg(file_path: str) -> dict:
     return {
         "name": "t",
         "pull": [{"feed": {"url": "https://example.com/feed.xml"}}],
-        "push": [{"file": file_path}],
+        "push": [{"inbox": {"channel": "t"}}, {"file": file_path}],
     }
 
 
 def test_validate_config_accepts_md_and_jsonl(tmp_path):
     assert validate_config({"tasks": [_base_task_cfg(str(tmp_path / "out.md"))]}) == []
     assert validate_config({"tasks": [_base_task_cfg(str(tmp_path / "out.jsonl"))]}) == []
+
+
+def test_validate_config_rejects_a_file_only_task(tmp_path):
+    task = {**_base_task_cfg(str(tmp_path / "out.md")), "push": [{"file": "out.md"}]}
+    assert any("discord or inbox" in e for e in validate_config({"tasks": [task]}))
 
 
 def test_validate_config_rejects_other_extensions(tmp_path):

@@ -462,10 +462,10 @@ class _Task(BaseModel):
         has_realestate_pull = any(item.realestate is not None for item in self.pull)
         has_weather_pull = any(item.weather is not None for item in self.pull)
         has_finance_pull = any(item.finance is not None for item in self.pull)
-        has_discord_push = any(item.discord is not None for item in self.push)
-        has_file_push = any(item.file is not None for item in self.push)
-        if not (has_discord_push or has_file_push):
-            raise ValueError("push must contain at least one target (discord or file)")
+        if not any(item.discord is not None or item.inbox is not None for item in self.push):
+            raise ValueError(
+                "push must contain a discord or inbox target (file alone is not enough)"
+            )
         if has_realestate_pull and (has_research_pull or has_feed_pull):
             raise ValueError("pull cannot mix realestate with feed or research items")
         if has_realestate_pull:

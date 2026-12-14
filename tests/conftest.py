@@ -185,6 +185,12 @@ def fake_adapter() -> FakeLLMAdapter:
     return FakeLLMAdapter()
 
 
+@pytest.fixture(autouse=True)
+def _no_inbox_pacing(monkeypatch):
+    """Inbox posts are paced a second apart in production; tests don't wait."""
+    monkeypatch.setattr("push.inbox.PACE_SECONDS", 0)
+
+
 @pytest.fixture
 def mock_http():
     with aioresponses() as m:

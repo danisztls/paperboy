@@ -1,35 +1,105 @@
 # SPDX-FileCopyrightText: 2026 Daniel de Souza
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Shared push step for tasks that post plain text (research, weather, finance)."""
+"""Push step shared by every task kind: post to the task's targets in one place.
+
+A task notifies through `discord` and/or `inbox`. The first of those listed in its
+`push` block is the primary: its result decides what is retried (failed items are
+left unseen; a failed digest or text post means no state is saved). The other
+targets, `file` included, are best effort and only see what the primary delivered,
+so a retried item never reaches them twice.
+"""
 
 import logging
+from dataclasses import replace as dc_replace
+from typing import Literal
 
-from config import get_file_path, get_inbox_cfg
-from pipeline import Item, PushContext
-from push.discord import DiscordTextTarget
-from push.file import FileItemTarget
-from push.inbox import InboxItemTarget
+from config import get_discord_cfg, get_file_path
+from pipeline import Item, PushContext, Target
+from push.discord import (
+    DiscordDigestTarget,
+    DiscordEmbedTarget,
+    DiscordMarkdownTarget,
+    DiscordTextTarget,
+)
+from push.file import FileDigestTarget, FileItemTarget
+from push.inbox import InboxDigestTarget, InboxItemTarget
 from tasks.context import RunContext
 
 log = logging.getLogger(__name__)
 
+Mode = Literal["items", "text", "digest"]
+NOTIFY_TARGETS = ("discord", "inbox")
+_LABELS = {"discord": "Discord", "inbox": "inbox", "file": "file"}
+
+
+def notify_targets(task_cfg: dict) -> list[str]:
+    """The task's notifying targets (`discord`, `inbox`) in the order its push block lists them."""
+    names = [k for item in task_cfg.get("push", []) for k in NOTIFY_TARGETS if item.get(k)]
+    return list(dict.fromkeys(names))
+
+
+def _configured(task_cfg: dict) -> list[str]:
+    names = notify_targets(task_cfg)
+    if get_file_path(task_cfg):
+        names.append("file")
+    return names
+
+
+def _target(name: str, mode: Mode, task_cfg: dict) -> Target:
+    if name == "discord":
+        if mode == "digest":
+            return DiscordDigestTarget()
+        if mode == "text":
+            return DiscordTextTarget()
+        if get_discord_cfg(task_cfg).get("format") == "markdown":
+            return DiscordMarkdownTarget()
+        return DiscordEmbedTarget()
+    if name == "inbox":
+        return InboxDigestTarget() if mode == "digest" else InboxItemTarget()
+    return FileDigestTarget() if mode == "digest" else FileItemTarget()
+
+
+async def deliver(
+    ctx: RunContext, task_cfg: dict, push_ctx: PushContext, name: str, *, mode: Mode
+) -> set[str] | None:
+    """Post to the primary target, then the rest.
+
+    Returns the urls of items the primary failed to post, or None when the task
+    must not save state (a digest or text post the primary refused outright, or
+    a task with no notifying target).
+    """
+    targets = _configured(task_cfg)
+    if not targets or targets[0] == "file":
+        log.error("[%s] No discord or inbox target to post to", name)
+        return None
+    primary, *rest = targets
+
+    try:
+        failed = await _target(primary, mode, task_cfg).push(push_ctx, task_cfg, ctx.session)
+    except Exception:
+        log.error("[%s] Failed to post to %s — state not saved", name, _LABELS[primary])
+        return None
+    if mode == "digest":
+        log.info("[%s] Posted digest to %s", name, _LABELS[primary])
+    else:
+        posted = len(push_ctx.items) - len(failed)
+        if posted > 0:
+            log.info("[%s] Posted %d item(s) to %s", name, posted, _LABELS[primary])
+
+    delivered = push_ctx
+    if failed:
+        delivered = dc_replace(
+            push_ctx, items=[it for it in push_ctx.items if it.url not in failed]
+        )
+    for other in rest:
+        try:
+            await _target(other, mode, task_cfg).push(delivered, task_cfg, ctx.session)
+        except Exception as exc:
+            log.error("[%s] Posting to %s failed: %s", name, _LABELS[other], exc)
+    return failed
+
 
 async def deliver_text(ctx: RunContext, task_cfg: dict, items: list[Item], name: str) -> bool:
-    """Post item bodies as Discord text, then the optional file and inbox targets.
-
-    Returns False when the Discord post failed (caller must not save state so
-    the task retries next sweep).
-    """
-    push_ctx = PushContext(items=items)
-    try:
-        await DiscordTextTarget().push(push_ctx, task_cfg, ctx.session)
-    except Exception:
-        log.error("[%s] Skipping task due to post failure", name)
-        return False
-    log.info("[%s] Posted to Discord", name)
-    if get_file_path(task_cfg):
-        await FileItemTarget().push(push_ctx, task_cfg, ctx.session)
-    if get_inbox_cfg(task_cfg):
-        await InboxItemTarget().push(push_ctx, task_cfg, ctx.session)
-    return True
+    """Post plain-text reports (research, weather, finance). False means: don't save state."""
+    return await deliver(ctx, task_cfg, PushContext(items=items), name, mode="text") is not None

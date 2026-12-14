@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Daniel de Souza
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Feed aggregator and notifier: RSS feeds, real-estate listings, and LLM tasks posted to Discord"""
+"""Feed aggregator and notifier: RSS feeds, real-estate listings, and LLM tasks posted to Discord or a notification inbox"""
 
 import argparse
 import asyncio
@@ -18,7 +18,6 @@ import aiohttp
 
 import logsetup
 from config import (
-    get_discord_cfg,
     load_config,
     parse_period,
     resolve_model_specs,
@@ -41,6 +40,7 @@ from tasks import (
     regenerate_feeds_state,
     task_is_due,
 )
+from tasks.delivery import notify_targets
 
 log = logging.getLogger(__name__)
 
@@ -171,7 +171,7 @@ def _collect_due_tasks(ctx: RunContext, state: dict, force_task: str | None, now
 
     coros = []
     for task_cfg in tasks_cfg:
-        if not get_discord_cfg(task_cfg).get("webhook"):
+        if not notify_targets(task_cfg):
             continue
         kind = task_kind(task_cfg)
         name = task_cfg.get("name")
@@ -336,7 +336,7 @@ def _mode_get_content(args: argparse.Namespace) -> None:
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Feed aggregator and notifier: RSS feeds, real-estate listings, and LLM tasks posted to Discord"
+        description="Feed aggregator and notifier: RSS feeds, real-estate listings, and LLM tasks posted to Discord or a notification inbox"
     )
     parser.add_argument(
         "--config",
@@ -364,7 +364,7 @@ def main():
     mode.add_argument(
         "--regenerate-state",
         action="store_true",
-        help="Fetch all feeds and write current items to state without posting to Discord",
+        help="Fetch all feeds and write current items to state without posting anywhere",
     )
     mode.add_argument(
         "--clean",

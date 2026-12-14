@@ -18,7 +18,7 @@ Posts to the publish API of the inbox at `~/Dev/me/posix/inbox` (`POST <url>/<ch
 - `InboxItemTarget` — each item as one message, oldest first: title, body, source, the item's URL as its one link, `published` as `time`. A refused item is logged and returned as failed; the rest still post.
 - `InboxDigestTarget` — the memory digest as one message, titled `<task> · <date>`, paragraphs in Markdown with `### section` headings and citation links.
 
-Both retry once on 429. Callers run them alongside Discord like the file target, ignoring their failures, so a broken inbox never re-posts to Discord.
+Both retry once on 429, and item posts are paced `PACE_SECONDS` (1 s) apart to stay under the inbox's 60 messages a minute per token. `InboxDigestTarget` raises when the digest is refused so it can be a task's primary target. Which target is primary, and what happens to the others, is decided in `tasks/delivery.py`, not here.
 
 ## `file.py` — file-based targets
 

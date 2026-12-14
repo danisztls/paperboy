@@ -161,6 +161,9 @@ tasks:
       #     channel_id: UCxxxxxxxxxxxxxxxxxxxxxx  # → feeds/videos.xml?channel_id=<id>
       #     # skip: { shorts: false }   # optional — per-source overrides (also: ignore / description /
       #     #                           # title / summarize / curate / discord, same as a feed)
+    # push: needs a discord or an inbox target (or both). The first of the two listed is the
+    # primary: items it fails to post are retried next run. Everything after it is best effort
+    # and only gets what the primary delivered.
     push:
       - discord:
           webhook: !secret discord_webhook_my_feeds  # or a literal URL string
@@ -168,7 +171,7 @@ tasks:
           # format: markdown   # optional — 'markdown' posts "## [Title](url)\nbody"; default 'embed'
           # wrap: false        # optional — disable line wrapping at 120 chars (default: true)
       # - file: "~/notes/my-feeds.md"  # optional — also append new items to a local file (.md or .jsonl)
-      # - inbox:                         # optional — also post to the notification inbox
+      # - inbox:                         # optional — post to the notification inbox (list it first to make it primary)
       #     channel: news                #   url/token default to INBOX_URL / INBOX_TOKEN
       #     token: !secret inbox_token
       #     # priority: 2                # 1–2 arrive silently

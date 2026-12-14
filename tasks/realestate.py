@@ -6,21 +6,19 @@
 import logging
 from dataclasses import replace as dc_replace
 
-from config import get_discord_cfg, get_file_path, get_inbox_cfg, get_realestate_cfgs, parse_color
+from config import get_discord_cfg, get_realestate_cfgs, parse_color
 from config.scope import layer_dict
 from pipeline import Item, PushContext
 from pull.realestate import pull_realestate
-from push.discord import DiscordEmbedTarget, DiscordMarkdownTarget
-from push.file import FileItemTarget
-from push.inbox import InboxItemTarget
 from tasks.context import RunContext
+from tasks.delivery import deliver
 from util import utc_now_iso
 
 log = logging.getLogger(__name__)
 
 
 async def process_realestate_task(task_cfg: dict, state: dict, ctx: RunContext) -> dict:
-    """Scrape one or more sites, post new listings as one batched Discord stream.
+    """Scrape one or more sites, post new listings to the task's targets.
 
     State is per-url (`realestate[<url>]: {items, last_run}`). A failed source
     preserves its prior state; task-level `last_run` advances if at least one
@@ -62,18 +60,12 @@ async def process_realestate_task(task_cfg: dict, state: dict, ctx: RunContext) 
 
     failed_ids: set[str] = set()
     if all_new_items:
-        push_ctx = PushContext(items=all_new_items)
-        if task_discord.get("format") == "markdown":
-            failed_ids = await DiscordMarkdownTarget().push(push_ctx, task_cfg, ctx.session)
-        else:
-            failed_ids = await DiscordEmbedTarget().push(push_ctx, task_cfg, ctx.session)
-        posted = len(all_new_items) - len(failed_ids)
-        if posted > 0:
-            log.info("[%s] Posted %d listing(s) to Discord", task_name, posted)
-        if get_file_path(task_cfg):
-            await FileItemTarget().push(push_ctx, task_cfg, ctx.session)
-        if get_inbox_cfg(task_cfg):
-            await InboxItemTarget().push(push_ctx, task_cfg, ctx.session)
+        pushed = await deliver(
+            ctx, task_cfg, PushContext(items=all_new_items), task_name, mode="items"
+        )
+        if pushed is None:
+            return {}
+        failed_ids = pushed
 
     new_realestate_state = dict(realestate_state)
     for url, result in results.items():

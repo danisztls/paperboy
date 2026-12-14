@@ -26,6 +26,8 @@ _BODY_LIMIT = 32 * 1024
 _SOURCE_LIMIT = 100
 _URL_LIMIT = 2048
 _FAR_FUTURE = datetime.max.replace(tzinfo=UTC)
+# The inbox takes 60 messages a minute per token; one a second keeps a big batch under it.
+PACE_SECONDS = 1.0
 
 
 class InboxError(Exception):
@@ -139,7 +141,9 @@ class InboxItemTarget(Target):
     async def push(self, ctx: PushContext, cfg: dict, session) -> set[str]:
         priority = get_inbox_cfg(cfg).get("priority")
         failed: set[str] = set()
-        for item in sorted(ctx.items, key=lambda e: e.published or _FAR_FUTURE):
+        for i, item in enumerate(sorted(ctx.items, key=lambda e: e.published or _FAR_FUTURE)):
+            if i:
+                await asyncio.sleep(PACE_SECONDS)
             try:
                 await post_to_inbox(session, cfg, _item_envelope(item, priority))
                 log.debug("[%s] Posted to inbox: %s", item.source, item.title[:80])
@@ -151,7 +155,7 @@ class InboxItemTarget(Target):
 
 
 class InboxDigestTarget(Target):
-    """Posts the memory digest as one inbox message."""
+    """Posts the memory digest as one inbox message. Raises when the inbox refuses it."""
 
     async def push(self, ctx: PushContext, cfg: dict, session) -> set[str]:
         if not ctx.memory:
@@ -166,7 +170,7 @@ class InboxDigestTarget(Target):
             return set()
         try:
             await post_to_inbox(session, cfg, envelope)
-            log.info("[%s] Posted digest to inbox", cfg.get("name") or "?")
         except (InboxError, aiohttp.ClientError, TimeoutError) as exc:
             log.error("[%s] Inbox digest post failed: %s", cfg.get("name") or "?", exc)
+            raise
         return set()
