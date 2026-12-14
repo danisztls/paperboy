@@ -252,12 +252,26 @@ class _FeedCurate(BaseModel):
     skip: bool | None = None
 
 
+_InboxTags = list[Annotated[str, Field(pattern=r"^\S{1,32}$")]] | None
+_InboxLevel = Literal["info", "success", "warning", "error"] | None
+
+
+class _FeedInbox(BaseModel):
+    """Per-feed overrides of the task's inbox target, for that feed's items (digests ignore them)."""
+
+    model_config = ConfigDict(extra="forbid")
+    priority: int | None = Field(default=None, ge=1, le=5)
+    level: _InboxLevel = None
+    tags: _InboxTags = Field(default=None, max_length=8)
+
+
 class _PullFeedItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = None
     url: str
     period: _Period = None  # overrides the task period for this feed only
     discord: _FeedDiscord = Field(default_factory=_FeedDiscord)
+    inbox: _FeedInbox | None = None
     ignore: _Ignore | None = None
     skip: _Skip | None = None
     description: _TextTransform | None = None
@@ -278,6 +292,7 @@ class _PullYouTubeItem(BaseModel):
     channel_id: str
     period: _Period = None  # overrides the task period for this feed only
     discord: _FeedDiscord = Field(default_factory=_FeedDiscord)
+    inbox: _FeedInbox | None = None
     ignore: _Ignore | None = None
     skip: _Skip | None = None
     description: _TextTransform | None = None
@@ -389,10 +404,8 @@ class _PushInboxItem(BaseModel):
     url: str | None = None
     token: str | None = None
     priority: int | None = Field(default=None, ge=1, le=5)
-    level: Literal["info", "success", "warning", "error"] | None = None
-    tags: list[Annotated[str, Field(pattern=r"^\S{1,32}$")]] | None = Field(
-        default=None, max_length=9
-    )
+    level: _InboxLevel = None
+    tags: _InboxTags = Field(default=None, max_length=9)
 
 
 class _GlobalInbox(BaseModel):

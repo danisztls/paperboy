@@ -332,7 +332,8 @@ def _format_smart_forecast(
     hourly: dict,
     forecast_days: int,
     normals: dict | None,
-) -> list[str]:
+) -> tuple[list[str], bool]:
+    """The coming days' lines, and whether any of them carries a σ-anomaly."""
     times: list[str] = daily.get("time", [])
     d_app_min = daily.get("apparent_temperature_min", [])
     d_app_max = daily.get("apparent_temperature_max", [])
@@ -343,6 +344,7 @@ def _format_smart_forecast(
     recent_baseline = _recent_baseline(daily, hourly, start_idx)
 
     lines: list[str] = []
+    anomalous = False
     for i in range(1, forecast_days):
         idx = start_idx + i
         if idx >= len(times):
@@ -367,6 +369,7 @@ def _format_smart_forecast(
         anomaly = _pick_apparent_anomaly(idx, d_app_max, d_app_min, hist_baseline, recent_baseline)
         if anomaly:
             parts.append(anomaly)
+            anomalous = True
 
         day_hum = daily_humidity_mean(hourly, date_str)
         if day_hum is not None:
@@ -375,16 +378,22 @@ def _format_smart_forecast(
             )
             if decision is not None:
                 parts.append(_render_anomaly_humidity_line(day_hum, decision))
+                anomalous = True
 
         if parts:
             lines.append(f"**{weekday_pt(date_str)}** " + "  ".join(parts))
 
     if not lines:
-        return []
-    return ["", "**Próximos dias**", *lines]
+        return [], anomalous
+    return ["", "**Próximos dias**", *lines], anomalous
 
 
 def format_smart_message(data: dict, cfg: dict, normals: dict | None) -> str:
+    return format_smart_report(data, cfg, normals)[0]
+
+
+def format_smart_report(data: dict, cfg: dict, normals: dict | None) -> tuple[str, bool]:
+    """The smart message, and whether the coming days carry a σ-anomaly (temperature or humidity)."""
     tz = ZoneInfo(cfg["timezone"])
     daily = data["daily"]
     hourly = data["hourly"]
@@ -401,5 +410,7 @@ def format_smart_message(data: dict, cfg: dict, normals: dict | None) -> str:
         uv_threshold=cfg.get("uv_warn_threshold", 6),
         latitude=cfg["latitude"],
     )
-    lines += _format_smart_forecast(day_idx, daily, hourly, cfg.get("forecast_days", 7), normals)
-    return "\n".join(lines)
+    forecast, anomalous = _format_smart_forecast(
+        day_idx, daily, hourly, cfg.get("forecast_days", 7), normals
+    )
+    return "\n".join(lines + forecast), anomalous

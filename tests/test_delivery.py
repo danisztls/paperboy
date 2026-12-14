@@ -10,6 +10,7 @@ import pytest
 from yarl import URL
 
 import push.discord
+from config import validate_config
 from pipeline import Item
 from tasks import process_feed_task
 from tasks.delivery import deliver_text, notify_targets
@@ -130,3 +131,17 @@ async def test_a_research_answer_the_inbox_refuses_still_saves_state(mock_http):
         assert not await deliver_text(ctx, _task([INBOX_PUSH]), [item], "q")
         mock_http.post(CHANNEL_URL, status=500, body="down")
         assert await deliver_text(ctx, _task([INBOX_PUSH]), [item], "q", retry=False)
+
+
+async def test_a_feeds_inbox_block_overrides_the_tasks_for_its_items(mock_http):
+    mock_http.get(FEED_URL, body=load_fixture("feed_basic.xml"))
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
+    task = _task([{"inbox": {**INBOX_PUSH["inbox"], "priority": 2, "tags": ["news"]}}])
+    task["pull"][0]["feed"]["inbox"] = {"priority": 4, "level": "warning", "tags": ["urgent"]}
+    assert validate_config({"tasks": [task]}) == []
+
+    await _run(task)
+
+    for envelope in _posted(mock_http, CHANNEL_URL):
+        assert envelope["priority"] == 4 and envelope["level"] == "warning"
+        assert envelope["tags"] == ["news", task["name"], "urgent"]

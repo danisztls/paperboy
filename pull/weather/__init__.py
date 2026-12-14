@@ -20,7 +20,7 @@ import aiohttp
 from pipeline import Item, PullResult, Source
 from pull.weather.climate import climate_cache_fresh, fetch_climate_normals
 from pull.weather.common import find_today_idx, get_json
-from pull.weather.smart import format_smart_message
+from pull.weather.smart import format_smart_report
 from pull.weather.verbose import format_message
 
 log = logging.getLogger(__name__)
@@ -84,9 +84,13 @@ class WeatherSource(Source):
             log.error("[weather] Unexpected response shape: %s", list(data.keys()))
             return None
 
+        meta: dict = {}
         try:
             if cfg.get("kind") == "smart":
-                body = format_smart_message(data, cfg, cfg.get("_climate_normals"))
+                body, anomalous = format_smart_report(data, cfg, cfg.get("_climate_normals"))
+                if anomalous:
+                    # An unusual day ahead: worth a heads-up, unlike the routine report.
+                    meta = {"level": "warning", "priority": 3}
             else:
                 body = format_message(data, cfg)
         except Exception as exc:
@@ -103,6 +107,7 @@ class WeatherSource(Source):
             source="weather",
             url=url,
             body=body,
+            meta=meta,
         )
         return PullResult(
             new_items=[item],

@@ -36,5 +36,12 @@ Done: one push step for every task kind with a primary target (`tasks/delivery.p
 - [x] A digest's three most cited sources as its `links`.
 - Decided against: a per-ticker `key` for finance monitor alerts. Replacing a ticker's earlier alert would delete the history of its moves through the day, which is worth keeping.
 - [x] `tags`: the inbox block's `tags`, the task's name, then the item's own (finance tickers, a listing's neighborhood). The feed name stays in `source`.
+- [x] Smart weather: an anomalous day ahead posts as `warning` at priority 3 instead of the task's quiet default.
+- [x] Research answers carry their three most cited sources as `links`.
+- [x] Per-feed `inbox:` block (`priority`, `level`, `tags`) overriding the task's for that feed's items.
 - [ ] Inbox side: filter a channel by tag (it shows them but doesn't filter yet).
 - [ ] Inbox side: an image field, if thumbnails (RSS, listing photos) turn out to be missed.
+
+### Possibilities
+
+- Curation feedback from the inbox. 👍/👎 on a message (or, simpler, which messages get opened) read back by paperboy at the start of a run: recent liked and dismissed items become examples in the curate prompt, so curation learns taste instead of following fixed criteria; per-feed open rates show which feeds earn their place. Needs an inbox endpoint to read feedback and a place for it in paperboy's state.

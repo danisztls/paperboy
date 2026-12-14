@@ -138,10 +138,13 @@ def _collect_tagged_items(
         feed_curate_skip = (
             bool(feed_curate_cfg.get("skip")) if feed_curate_cfg is not None else False
         )
+        feed_inbox = fc.get("inbox") or {}
         feed_meta = {
             "color": feed_color,
             "skip_image": feed_skip_image,
             "curate_skip": feed_curate_skip,
+            # Per-feed inbox overrides: the item-level priority/level/tags push.inbox reads.
+            **{k: feed_inbox[k] for k in ("priority", "level", "tags") if feed_inbox.get(k)},
         }
         all_new_items.extend(
             [dc_replace(item, meta={**item.meta, **feed_meta}) for item in feed_items]

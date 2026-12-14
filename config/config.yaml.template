@@ -143,6 +143,10 @@ tasks:
           #                         #  shortest of its feeds' periods). Not allowed on digest tasks.
           # discord:
           #   color: "#FF0000"      # optional — overrides task/global discord.color for this feed
+          # inbox:                  # optional — this feed's items only (digests ignore it)
+          #   priority: 4           #   overrides the task's inbox priority / level
+          #   level: warning
+          #   tags: [security]      #   added after the task's tags and name (up to 8)
           # summarize: true         # optional — override task-level summarize for this feed (also accepts dict form)
           # curate:
           #   skip: true             # optional — bypass LLM curation for this feed (items always pass)

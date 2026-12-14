@@ -6,7 +6,7 @@
 import logging
 
 from pipeline import Item
-from pull.research import run_research_task
+from pull.research import cited_links, run_research_task
 from tasks.context import RunContext
 from tasks.delivery import deliver_text
 from util import utc_now_iso
@@ -47,7 +47,15 @@ async def process_research_task(task_cfg: dict, state: dict, ctx: RunContext) ->
             if ctx.analysis:
                 ctx.record_push(0)
             return {}
-        items = [Item(id=f"{name}:{utc_now_iso()}", title=name, source=name, body=text)]
+        items = [
+            Item(
+                id=f"{name}:{utc_now_iso()}",
+                title=name,
+                source=name,
+                body=text,
+                meta={"links": cited_links(text)},
+            )
+        ]
 
         if ctx.analysis:
             ctx.record_push(len(items))

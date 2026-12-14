@@ -346,3 +346,19 @@ def test_join_windows_collapses_single_hour():
     assert _join_windows([(10, 10, 0.0)]) == "10h"
     assert _join_windows([(7, 9, 0.0), (16, 16, 0.0)]) == "7h–9h, 16h"
     assert _join_windows([]) == ""
+
+
+def test_smart_report_flags_an_anomalous_day_ahead():
+    from pull.weather.smart import format_smart_report
+
+    today_str = date.today().isoformat()
+    payload = make_payload(today_str)
+    cfg = {**make_weather_cfg()["pull"][0]["weather"], "kind": "smart"}
+    normal = {"apparent_max_mean": 34.0, "apparent_max_std": 1.0}
+    _, calm = format_smart_report(payload, cfg, normal)
+    assert calm is False
+
+    payload["daily"]["apparent_temperature_max"][1] = 44.0
+    body, anomalous = format_smart_report(payload, cfg, normal)
+    assert anomalous is True
+    assert "**Próximos dias**" in body

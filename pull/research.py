@@ -20,6 +20,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
@@ -102,6 +103,18 @@ def _linkify_citations(text: str, url_by_num: dict[int, str]) -> str:
         return " ".join(parts)
 
     return _CITATION_RE.sub(repl, text)
+
+
+_LINKED_CITATION_RE = re.compile(r"\[\[\d+\]\((https?://[^)\s]+)\)\]")
+
+
+def cited_links(text: str, limit: int = 3) -> list[dict]:
+    """The answer's most cited source URLs (`[[n](url)]`), most cited first, labelled by host."""
+    counts: dict[str, int] = {}
+    for url in _LINKED_CITATION_RE.findall(text or ""):
+        counts[url] = counts.get(url, 0) + 1
+    top = sorted(counts, key=lambda u: -counts[u])[:limit]
+    return [{"url": u, "label": urlsplit(u).hostname or u} for u in top]
 
 
 def _passage_text(p) -> str:

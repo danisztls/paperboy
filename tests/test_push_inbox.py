@@ -301,3 +301,36 @@ def test_config_checks_inbox_tags():
     assert validate_config(cfg(["two words"]))
     assert validate_config(cfg(["x" * 33]))
     assert validate_config(cfg([f"t{i}" for i in range(10)]))
+
+
+async def test_an_item_links_its_url_then_its_own_links(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
+    links = [
+        {"url": "https://example.org/1", "label": "dup"},
+        {"url": "ftp://example.org/x"},
+        {"url": "https://a.example/s", "label": "a.example"},
+        {"url": "https://b.example/s"},
+        {"url": "https://c.example/s"},
+    ]
+    item = Item(id="1", title="x", source="s", url="https://example.org/1", meta={"links": links})
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(PushContext(items=[item]), _cfg(), session)
+
+    assert _posts(mock_http)[0][0]["links"] == [
+        {"url": "https://example.org/1"},
+        {"url": "https://a.example/s", "label": "a.example"},
+        {"url": "https://b.example/s"},
+    ]
+
+
+def test_research_links_are_its_most_cited_sources():
+    from pull.research import cited_links
+
+    text = (
+        "A [[1](https://a.example/x)] and [[2](https://b.example/y)]. "
+        "B [[2](https://b.example/y)] [3]."
+    )
+    assert cited_links(text) == [
+        {"url": "https://b.example/y", "label": "b.example"},
+        {"url": "https://a.example/x", "label": "a.example"},
+    ]

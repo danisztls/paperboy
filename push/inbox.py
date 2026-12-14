@@ -103,6 +103,21 @@ def _item_meta(item: Item) -> dict | None:
     return meta or None
 
 
+def _item_links(item: Item) -> list[dict] | None:
+    """The item's url, then its `meta["links"]` (`{url, label?}`), 3 at most."""
+    links = ([{"url": item.url}] if item.url else []) + list(item.meta.get("links") or [])
+    out: list[dict] = []
+    for link in links:
+        url = link.get("url") or ""
+        if not url.startswith(("http://", "https://")) or len(url) > _URL_LIMIT:
+            continue
+        if any(o["url"] == url for o in out):
+            continue
+        label = _cut(link.get("label"), _LINK_LABEL_LIMIT)
+        out.append({"url": url, "label": label} if label else {"url": url})
+    return out[:_LINKS] or None
+
+
 def _tags(task: str, inbox: dict, extra=()) -> list[str] | None:
     """The configured tags, then the task's name, then the item's own: one word each, 10 at most."""
     words = (
@@ -118,9 +133,7 @@ def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
         if item.body and item.body.strip()
         else None,
         "source": _cut(item.source, _SOURCE_LIMIT),
-        "links": [{"url": item.url}]
-        if item.url and item.url.startswith(("http://", "https://")) and len(item.url) <= _URL_LIMIT
-        else None,
+        "links": _item_links(item),
         "time": item.published.astimezone(UTC).isoformat().replace("+00:00", "Z")
         if item.published
         else None,
