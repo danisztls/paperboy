@@ -21,13 +21,14 @@ from tasks import process_finance_task
 from tests.conftest import WEBHOOK_URL, make_ctx
 
 
-def _quote(ticker, price, *, week_ago=None, low=None, high=None):
+def _quote(ticker, price, *, week_ago=None, low=None, high=None, unit="$"):
     return Quote(
         ticker=ticker,
         price=price,
         week_ago_price=week_ago,
         year_low=low,
         year_high=high,
+        unit=unit,
     )
 
 
@@ -89,7 +90,7 @@ async def test_report_happy_path(monkeypatch, mock_http):
 
     body = _get_posted_body(mock_http)
     assert body.startswith("​\n")
-    assert "## 📊 " in body  # H2 header is just emoji + date
+    assert "## 📊 " in body  # the title (emoji + date) as the Discord heading
     assert "Report" not in body  # literal "Report" removed
     assert "### AAPL" in body and "**now**: $220.50" in body
     assert "### MSFT" in body and "**now**: $440.20" in body
@@ -182,7 +183,7 @@ async def test_monitor_delta_fires_after_baseline(monkeypatch, mock_http, market
         result = await process_finance_task(cfg, state, make_ctx(session))
 
     body = _get_posted_body(mock_http)
-    assert "## 🚨 " in body  # H2 with emoji + date — no task name
+    assert "## AAPL ↓ 5.4%" in body  # the title (what fired) as the Discord heading
     assert "test-finance-monitor" not in body
     assert "### AAPL" in body
     assert "**now**: $208.50" in body
@@ -391,8 +392,45 @@ async def test_monitor_inbox_message_names_the_alerts_and_a_band_exit_is_louder(
     assert envelope["title"] == "AAPL ↓ 5.4% · NVDA $950.00 (band high)"
     assert envelope["priority"] == 5
     assert envelope["tags"] == ["test-finance-monitor", "AAPL", "NVDA"]
-    assert envelope["meta"]["NVDA"] == "$955.20 · crossed: $950.00 (band high)"
-    assert envelope["meta"]["AAPL"].startswith("$208.50 · ")
+    assert "meta" not in envelope  # the body already carries each price
+    assert envelope["body"].startswith("### AAPL")  # the title is the heading, not repeated
+
+
+async def test_report_prices_carry_their_own_currency(monkeypatch, mock_http):
+    from yarl import URL
+
+    channel = "https://inbox.example/finance"
+    _patch_history(
+        monkeypatch,
+        {
+            "USDBRL=X": _quote("USDBRL=X", 5.77, week_ago=5.70, low=4.88, high=6.0, unit="R$ "),
+            "DX-Y.NYB": _quote("DX-Y.NYB", 105.75, unit=""),
+        },
+    )
+    mock_http.post(channel, status=200, payload={"id": "a"})
+    cfg = {
+        **_report_cfg(stocks=["USDBRL=X", "DX-Y.NYB"]),
+        "push": [{"inbox": {"channel": "finance", "url": "https://inbox.example", "token": "t"}}],
+    }
+    async with aiohttp.ClientSession() as session:
+        await process_finance_task(cfg, {}, make_ctx(session))
+
+    envelope = mock_http.requests[("POST", URL(channel))][0].kwargs["json"]
+    assert envelope["title"].startswith("📊 ")
+    assert "**now**: R$ 5.77" in envelope["body"] and "R$ 4.88 (−15%)" in envelope["body"]
+    assert "**now**: 105.75" in envelope["body"]
+    assert "meta" not in envelope
+
+
+def test_unit_follows_the_currency_and_an_index_has_none():
+    class T:
+        def __init__(self, md):
+            self.history_metadata = md
+
+    assert finance._unit(T({"currency": "BRL", "instrumentType": "CURRENCY"})) == "R$ "
+    assert finance._unit(T({"currency": "USD", "instrumentType": "INDEX"})) == ""
+    assert finance._unit(T({"currency": "CHF"})) == "CHF "
+    assert finance._unit(T({})) == "$"
 
 
 async def test_monitor_post_failure_keeps_the_old_baseline(monkeypatch, mock_http, market_open):

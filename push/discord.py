@@ -367,8 +367,10 @@ class DiscordTextTarget(Target):
         for item in ctx.items:
             if not item.body:
                 continue
+            # A message here is its body alone: an item whose title is its heading gets it on top.
+            text = f"## {item.title}\n{item.body}" if item.meta.get("heading") else item.body
             try:
-                await post_text_to_discord(webhook, item.body, session, wrap=wrap)
+                await post_text_to_discord(webhook, text, session, wrap=wrap)
                 log.debug("[%s] Posted text (%d chars)", item.source, len(item.body))
             except Exception:
                 log.error("Skipping item %s due to post failure", item.id)

@@ -26,6 +26,7 @@ class Quote:
     week_ago_price: float | None
     year_low: float | None
     year_high: float | None
+    unit: str = "$"  # price prefix from yfinance's currency: "R$ ", "€", "" for an index
 
 
 @dataclass
@@ -43,6 +44,25 @@ class Alert:
     label: str  # e.g. "15min", "crossed" — rendered as the bold key
     value: str  # e.g. "↓ 5.4%", "$215.00 (band low)" — rendered as the value
     band_exit: bool = False  # left the price band (not "back in band")
+    unit: str = "$"
+
+
+# Currency → price prefix. Other currencies print their code; an index prints a bare number.
+_CURRENCY_PREFIX = {"USD": "$", "BRL": "R$ ", "EUR": "€", "GBP": "£", "JPY": "¥"}
+
+
+def _unit(ticker) -> str:
+    """The price prefix for a yfinance Ticker, from the history metadata it already fetched."""
+    try:
+        metadata = ticker.history_metadata or {}
+    except Exception:  # metadata is a nicety: an unknown currency keeps the quote
+        return "$"
+    if metadata.get("instrumentType") == "INDEX":
+        return ""
+    currency = metadata.get("currency")
+    if not currency:
+        return "$"
+    return _CURRENCY_PREFIX.get(currency.upper(), f"{currency.upper()} ")
 
 
 # --- yfinance fetchers (sync; called via asyncio.to_thread). ---
@@ -70,6 +90,7 @@ def _fetch_quote_with_history(ticker: str) -> Quote | None:
             week_ago_price=week_ago,
             year_low=year_low,
             year_high=year_high,
+            unit=_unit(t),
         )
     except Exception as exc:
         log.error("[finance] yfinance failed for %s: %s", ticker, exc)
@@ -93,6 +114,7 @@ def _fetch_quote_fast(ticker: str) -> Quote | None:
             week_ago_price=None,
             year_low=None,
             year_high=None,
+            unit=_unit(t),  # filled by fast_info's own fetch
         )
     except Exception as exc:
         log.error("[finance] yfinance fast_info failed for %s: %s", ticker, exc)
@@ -114,10 +136,10 @@ async def _fetch_quotes(tickers: list[str], *, with_history: bool) -> dict[str, 
 # --- Formatting helpers ---
 
 
-def _fmt_price(v: float | None) -> str:
+def _fmt_price(v: float | None, unit: str = "") -> str:
     if v is None:
         return "—"
-    return f"{v:,.2f}"
+    return f"{unit}{v:,.2f}"
 
 
 def _fmt_pct_signed(v: float | None) -> str:
@@ -145,23 +167,19 @@ def _fmt_elapsed(minutes: int | None) -> str:
     return f"{h}h{m}min"
 
 
-def _header_date(now_local: datetime, *, with_time: bool) -> str:
-    month = now_local.strftime("%b")
-    base = f"{month} {now_local.day}"
-    if with_time:
-        return f"{base} {now_local.strftime('%H:%M')}"
-    return base
+def _header_date(now_local: datetime) -> str:
+    return f"{now_local.strftime('%b')} {now_local.day}"
 
 
-def _format_report(quotes: dict[str, Quote | None], now_local: datetime) -> str:
-    lines = [f"## 📊 {_header_date(now_local, with_time=False)}"]
+def _format_report(quotes: dict[str, Quote | None]) -> str:
+    lines: list[str] = []
 
     for ticker, q in quotes.items():
         lines.append(f"### {ticker}")
         if q is None:
             lines.append("—")
             continue
-        parts = [f"**now**: ${_fmt_price(q.price)}"]
+        parts = [f"**now**: {_fmt_price(q.price, q.unit)}"]
         if q.week_ago_price is not None:
             wk_pct = (q.price - q.week_ago_price) / q.week_ago_price * 100
             parts.append(f"**week**: {_fmt_pct_signed(wk_pct)}")
@@ -169,27 +187,12 @@ def _format_report(quotes: dict[str, Quote | None], now_local: datetime) -> str:
             low_d = _fmt_pct_int((q.year_low - q.price) / q.price * 100)
             high_d = _fmt_pct_int((q.year_high - q.price) / q.price * 100)
             parts.append(
-                f"**52w**: ${_fmt_price(q.year_low)} ({low_d})"
-                f" – ${_fmt_price(q.year_high)} ({high_d})"
+                f"**52w**: {_fmt_price(q.year_low, q.unit)} ({low_d})"
+                f" – {_fmt_price(q.year_high, q.unit)} ({high_d})"
             )
         lines.append(" | ".join(parts))
 
     return "\n".join(lines)
-
-
-def _report_fields(quotes: dict[str, Quote | None]) -> dict[str, str]:
-    """Per-ticker price and weekly change, for the inbox message's `meta`."""
-    fields: dict[str, str] = {}
-    for ticker, q in quotes.items():
-        if q is None:
-            continue
-        text = f"${_fmt_price(q.price)}"
-        if q.week_ago_price:
-            text += (
-                f" · week {_fmt_pct_signed((q.price - q.week_ago_price) / q.week_ago_price * 100)}"
-            )
-        fields[ticker] = text
-    return fields
 
 
 def _group_alerts(alerts: list[Alert]) -> dict[str, list[Alert]]:
@@ -207,22 +210,14 @@ def _monitor_title(alerts: list[Alert]) -> str:
     )
 
 
-def _monitor_fields(alerts: list[Alert]) -> dict[str, str]:
-    return {
-        ticker: f"${_fmt_price(group[0].current_price)} · "
-        + " | ".join(f"{a.label}: {a.value}" for a in group)
-        for ticker, group in _group_alerts(alerts).items()
-    }
-
-
-def _format_monitor(alerts: list[Alert], now_local: datetime) -> str:
-    lines = [f"## 🚨 {_header_date(now_local, with_time=True)}"]
+def _format_monitor(alerts: list[Alert]) -> str:
+    lines: list[str] = []
 
     # Group by ticker so a single ticker firing multiple alerts (delta + level)
     # renders as one section with all parts joined by `|`.
     for ticker, group in _group_alerts(alerts).items():
         lines.append(f"### {ticker}")
-        parts = [f"**now**: ${_fmt_price(group[0].current_price)}"]
+        parts = [f"**now**: {_fmt_price(group[0].current_price, group[0].unit)}"]
         parts.extend(f"**{a.label}**: {a.value}" for a in group)
         lines.append(" | ".join(parts))
 
@@ -316,13 +311,13 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
         log.error("[finance] All quotes failed for report task")
         return None
     now_local = datetime.now().astimezone()
-    body = _format_report(quotes, now_local)
     item = Item(
         id=now_local.date().isoformat(),
-        title=task_name,
+        title=f"📊 {_header_date(now_local)}",
         source="finance",
-        body=body,
-        meta={"fields": _report_fields(quotes), "tags": [t for t, q in quotes.items() if q]},
+        body=_format_report(quotes),
+        # A body-only target (Discord text) puts the title on top as the heading.
+        meta={"heading": True, "tags": [t for t, q in quotes.items() if q]},
     )
     return PullResult(new_items=[item], current_items=[])
 
@@ -405,6 +400,7 @@ async def _pull_monitor(
                         current_price=q.price,
                         label=_fmt_elapsed(elapsed_min),
                         value=f"{arrow} {abs(pct) * 100:.1f}%",
+                        unit=q.unit,
                     )
                 )
 
@@ -415,12 +411,12 @@ async def _pull_monitor(
             new_side = _band_side(q.price, low, high)
             if prev_band_side is not None and prev_band_side != new_side:
                 if new_side == "below":
-                    value = f"${_fmt_price(low)} (band low)"
+                    value = f"{_fmt_price(low, q.unit)} (band low)"
                 elif new_side == "above":
-                    value = f"${_fmt_price(high)} (band high)"
+                    value = f"{_fmt_price(high, q.unit)} (band high)"
                 else:
                     boundary = low if prev_band_side == "below" else high
-                    value = f"${_fmt_price(boundary)} (back in band)"
+                    value = f"{_fmt_price(boundary, q.unit)} (back in band)"
                 alerts.append(
                     Alert(
                         ticker=rule.ticker,
@@ -428,6 +424,7 @@ async def _pull_monitor(
                         label="crossed",
                         value=value,
                         band_exit=new_side != "in",
+                        unit=q.unit,
                     )
                 )
             entry["band_side"] = new_side
@@ -436,9 +433,7 @@ async def _pull_monitor(
 
     new_items: list[Item] = []
     if alerts:
-        now_local = datetime.now().astimezone()
-        body = _format_monitor(alerts, now_local)
-        meta: dict = {"fields": _monitor_fields(alerts), "tags": list(_group_alerts(alerts))}
+        meta: dict = {"heading": True, "tags": list(_group_alerts(alerts))}
         if any(a.band_exit for a in alerts):
             meta["priority"] = 5  # leaving a price band is louder than a plain move
         new_items = [
@@ -446,7 +441,7 @@ async def _pull_monitor(
                 id=now.replace(microsecond=0).isoformat(),
                 title=_monitor_title(alerts),
                 source="finance-monitor",
-                body=body,
+                body=_format_monitor(alerts),
                 meta=meta,
             )
         ]
