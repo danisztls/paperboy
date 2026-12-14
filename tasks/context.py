@@ -11,6 +11,7 @@ it with just a session and rely on the defaults.
 
 from __future__ import annotations
 
+import pathlib
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
@@ -40,6 +41,11 @@ class RunContext:
     collector: RunCapture | None = None
     analysis: bool = False  # inspection mode: dry-run, reasoning on, truncated input
     force: bool = False  # --task <name>: run regardless of period (task and per-feed)
+    state_dir: pathlib.Path | None = None  # where feedback offers are logged; None logs nothing
+
+    @property
+    def feedback_dir(self) -> pathlib.Path | None:
+        return self.state_dir / "feedback" if self.state_dir else None
 
     @property
     def language(self) -> str:

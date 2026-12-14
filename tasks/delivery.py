@@ -71,7 +71,12 @@ async def deliver(
     a task with no notifying target).
     """
     # Targets only see the task cfg; the global inbox block rides along for url/token defaults.
-    task_cfg = {**task_cfg, "_global_inbox": ctx.config.get("inbox") or {}}
+    # Messages asking for feedback are logged under the state dir (`push.feedback`).
+    task_cfg = {
+        **task_cfg,
+        "_global_inbox": ctx.config.get("inbox") or {},
+        "_feedback_dir": ctx.feedback_dir,
+    }
     targets = _configured(task_cfg)
     if not targets or targets[0] == "file":
         log.error("[%s] No discord or inbox target to post to", name)

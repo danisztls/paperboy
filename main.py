@@ -29,6 +29,7 @@ from evals.capture import RunCapture
 from process._vasco import configure as configure_vasco
 from process.summarize import run_get_content, run_summarize
 from providers.llm import build_model_handle
+from push.feedback import collect_feedback
 from push.ops import ErrorBuffer, report_errors
 from state import auto_clean, load_state, remove_unknown, save_state
 from state.migrate import CURRENT_VERSION, migrate, needs_migration
@@ -261,6 +262,7 @@ async def _async_main(args: argparse.Namespace) -> None:
             collector=collector,
             analysis=analysis,
             force=bool(args.task),
+            state_dir=state_path.parent,
         )
 
         if args.regenerate_state:
@@ -268,6 +270,9 @@ async def _async_main(args: argparse.Namespace) -> None:
             save_state(state_path, state)
             log.info("Done. State regenerated and saved to %s", state_path)
             return
+
+        if not analysis:
+            await collect_feedback(session, config, ctx.feedback_dir)
 
         # Every ERROR logged while tasks run (task crashes included) goes to the ops channel.
         errors = ErrorBuffer()

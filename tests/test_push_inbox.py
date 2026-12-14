@@ -13,6 +13,7 @@ from yarl import URL
 
 from config import validate_config
 from pipeline import Citation, Item, MemoryParagraph, PushContext
+from push.feedback import FEEDBACK_OFFER, SENT_FILE
 from push.inbox import InboxDigestTarget, InboxError, InboxItemTarget, message_key
 from tests.conftest import WEBHOOK_URL
 
@@ -206,7 +207,7 @@ async def test_a_digest_is_one_message_per_topic_with_its_citations(mock_http):
     assert first["source"] == second["source"] == "world-news"
     # The section is a tag, and the topics after the first of a group inherit it.
     assert first["tags"] == second["tags"] == ["World-Economy"]
-    assert "links" not in first
+    assert "links" not in first and "feedback" not in first  # not a curated task
     date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
     assert first["key"] == message_key("world-news", f"{date}:mkts")
     assert second["key"] == message_key("world-news", f"{date}:rates")
@@ -234,6 +235,48 @@ async def test_a_refused_topic_raises_after_the_rest_are_tried(mock_http):
         with pytest.raises(InboxError):
             await InboxDigestTarget().push(PushContext(items=[], memory=memory), _cfg(), session)
     assert [p[0]["title"] for p in _posts(mock_http)] == ["A", "B"]
+
+
+async def test_a_curated_task_asks_for_feedback_and_logs_what_it_sent(mock_http, tmp_path):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
+    cfg = {**_cfg(), "curate": {"criteria": "all"}, "_feedback_dir": tmp_path}
+    item = Item(id="u1", title="T", source="S", url="https://example.org/1", filter_reason="why")
+    memory = [MemoryParagraph(text="A.", citations=[1], topic="a", label="A")]
+    cite_map = {1: Citation("AP", "https://example.org/ap")}
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(PushContext(items=[item]), cfg, session)
+        await InboxDigestTarget().push(
+            PushContext(items=[], memory=memory, cite_map=cite_map), cfg, session
+        )
+
+    item_env, topic_env = (p[0] for p in _posts(mock_http))
+    assert item_env["feedback"] == topic_env["feedback"] == FEEDBACK_OFFER
+    sent = [json.loads(line) for line in (tmp_path / SENT_FILE).read_text().splitlines()]
+    assert [s["key"] for s in sent] == [item_env["key"], topic_env["key"]]
+    assert sent[0] | {"at": None} == {
+        "at": None,
+        "key": item_env["key"],
+        "task": "world-news",
+        "kind": "item",
+        "id": "u1",
+        "url": "https://example.org/1",
+        "title": "T",
+        "source": "S",
+        "reason": "why",
+    }
+    assert sent[1]["kind"] == "topic" and sent[1]["topic"] == "a"
+    assert sent[1]["urls"] == ["https://example.org/ap"]
+
+
+async def test_an_uncurated_task_asks_for_nothing_and_logs_nothing(mock_http, tmp_path):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
+    item = Item(id="u1", title="T", source="S", url="https://example.org/1")
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(
+            PushContext(items=[item]), {**_cfg(), "_feedback_dir": tmp_path}, session
+        )
+    assert "feedback" not in _posts(mock_http)[0][0]
+    assert not (tmp_path / SENT_FILE).exists()
 
 
 def test_config_accepts_an_inbox_block_and_checks_it():
