@@ -8,11 +8,12 @@ import re
 from datetime import UTC, datetime
 
 import aiohttp
+import pytest
 from yarl import URL
 
 from config import validate_config
 from pipeline import Citation, Item, MemoryParagraph, PushContext
-from push.inbox import InboxDigestTarget, InboxItemTarget, message_key
+from push.inbox import InboxDigestTarget, InboxError, InboxItemTarget, message_key
 from tests.conftest import WEBHOOK_URL
 
 INBOX = "https://inbox.example"
@@ -179,11 +180,17 @@ async def test_url_and_token_fall_back_to_the_environment(mock_http, monkeypatch
     assert _posts(mock_http)[0][1] == {"Authorization": "Bearer inb_env"}
 
 
-async def test_a_digest_is_one_message_with_its_citations(mock_http):
-    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
+async def test_a_digest_is_one_message_per_topic_with_its_citations(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
     memory = [
-        MemoryParagraph(text="Markets fell.", citations=[1], section="Economy"),
-        MemoryParagraph(text="Rates held.", citations=[2]),
+        MemoryParagraph(
+            text="Markets fell.",
+            citations=[1],
+            section="World Economy",
+            topic="mkts",
+            label="Markets",
+        ),
+        MemoryParagraph(text="Rates held.", citations=[2], topic="rates", label="Rates"),
         MemoryParagraph(text="  ", citations=[]),
     ]
     cite_map = {1: Citation("Reuters", "https://example.org/r"), 2: Citation("Wire", None)}
@@ -192,14 +199,41 @@ async def test_a_digest_is_one_message_with_its_citations(mock_http):
             PushContext(items=[], memory=memory, cite_map=cite_map), _cfg(), session
         )
 
-    envelope = _posts(mock_http)[0][0]
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", envelope["title"])
-    assert envelope["source"] == "world-news"
-    assert "tags" not in envelope and "links" not in envelope
-    assert (
-        envelope["body"]
-        == "### Economy\n\nMarkets fell. [Reuters](https://example.org/r)\n\nRates held. [Wire]"
-    )
+    first, second = (p[0] for p in _posts(mock_http))
+    assert first["title"] == "Markets" and second["title"] == "Rates"
+    assert first["body"] == "Markets fell. [Reuters](https://example.org/r)"
+    assert second["body"] == "Rates held. [Wire]"
+    assert first["source"] == second["source"] == "world-news"
+    # The section is a tag, and the topics after the first of a group inherit it.
+    assert first["tags"] == second["tags"] == ["World-Economy"]
+    assert "links" not in first
+    date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
+    assert first["key"] == message_key("world-news", f"{date}:mkts")
+    assert second["key"] == message_key("world-news", f"{date}:rates")
+
+
+async def test_a_topic_without_a_label_is_titled_by_the_date(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
+    async with aiohttp.ClientSession() as session:
+        await InboxDigestTarget().push(
+            PushContext(items=[], memory=[MemoryParagraph(text="A.", citations=[])]),
+            _cfg(),
+            session,
+        )
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", _posts(mock_http)[0][0]["title"])
+
+
+async def test_a_refused_topic_raises_after_the_rest_are_tried(mock_http):
+    mock_http.post(CHANNEL_URL, status=400, payload={"error": "no"})
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "b"})
+    memory = [
+        MemoryParagraph(text="A.", citations=[], topic="a", label="A"),
+        MemoryParagraph(text="B.", citations=[], topic="b", label="B"),
+    ]
+    async with aiohttp.ClientSession() as session:
+        with pytest.raises(InboxError):
+            await InboxDigestTarget().push(PushContext(items=[], memory=memory), _cfg(), session)
+    assert [p[0]["title"] for p in _posts(mock_http)] == ["A", "B"]
 
 
 def test_config_accepts_an_inbox_block_and_checks_it():
@@ -246,7 +280,7 @@ async def test_an_item_sets_its_own_priority_level_and_fields(mock_http):
 
 async def test_a_digest_numbers_a_source_cited_twice_in_one_paragraph(mock_http):
     mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
-    memory = [MemoryParagraph(text="A.", citations=[1, 2, 2, 3])]
+    memory = [MemoryParagraph(text="A.", citations=[1, 2, 2, 3], label="A")]
     cite_map = {
         1: Citation("AP", "https://example.org/1"),
         2: Citation("AP", "https://example.org/2"),
@@ -277,7 +311,7 @@ async def test_tags_are_the_configured_ones_the_task_and_the_items_own(mock_http
 
     item_env, digest_env = (p[0] for p in _posts(mock_http))
     assert item_env["tags"] == ["tech", "daily", "world-news", "Vila-Nova", "x" * 32]
-    assert digest_env["tags"] == ["daily"]  # the task's name is already the digest's source
+    assert digest_env["tags"] == ["daily"]  # the task's name is already the topic's source
 
 
 def test_config_checks_inbox_tags():

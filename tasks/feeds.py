@@ -5,6 +5,7 @@
 
 import asyncio
 import logging
+from collections.abc import Iterable
 from dataclasses import replace as dc_replace
 from datetime import UTC, datetime
 
@@ -24,7 +25,7 @@ from pull.feed import RSSSource
 from tasks.context import RunContext
 from tasks.delivery import deliver
 from tasks.due import DEFAULT_PERIOD, due_feeds
-from tasks.feed_state import build_feed_task_state
+from tasks.feed_state import build_feed_task_state, topic_id
 from util import utc_now_iso
 
 log = logging.getLogger(__name__)
@@ -212,6 +213,7 @@ def _select_passing(
     all_new_items: list[Item],
     *,
     explain: bool,
+    ledger_ids: Iterable[str] = (),
 ) -> tuple[
     list[Item],
     list[Item],
@@ -221,7 +223,9 @@ def _select_passing(
 ]:
     """Pick items to post and substitute body text. Returns
     (passing, all_annotated, memory_paragraphs, cite_map, coverage). The digest briefing
-    (memory_paragraphs) is derived from this run's coverage updates."""
+    (memory_paragraphs) is derived from this run's coverage updates, one paragraph per
+    topic, each carrying the ledger id `apply_coverage` will give it (`ledger_ids` are the
+    active ledger's)."""
     if curate_result is not None:
         passing = [it for it in curate_result.items if it.filter_pass is not False]
         if explain:
@@ -230,14 +234,22 @@ def _select_passing(
             ]
         elif any(it.summary for it in passing):
             passing = [dc_replace(it, body=it.summary or it.body) for it in passing]
-        memory_paragraphs = (
-            [
-                MemoryParagraph(text=c.update or c.state, citations=c.citations, section=c.section)
-                for c in curate_result.coverage
-            ]
-            if curate_result.coverage
-            else None
-        )
+        memory_paragraphs = None
+        if curate_result.coverage:
+            known = set(ledger_ids)
+            memory_paragraphs = []
+            for c in curate_result.coverage:
+                tid = topic_id(c, known)
+                known.add(tid)
+                memory_paragraphs.append(
+                    MemoryParagraph(
+                        text=c.update or c.state,
+                        citations=c.citations,
+                        section=c.section,
+                        topic=tid,
+                        label=c.label,
+                    )
+                )
         return (
             passing,
             curate_result.items,
@@ -307,7 +319,10 @@ async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dic
             )
 
         passing, all_annotated, memory_paragraphs, cite_map, coverage = _select_passing(
-            curate_result, all_new_items, explain=explain
+            curate_result,
+            all_new_items,
+            explain=explain,
+            ledger_ids=(e["id"] for e in prev_coverage.get("ledger", [])),
         )
 
         ctx.record_push(len(passing))

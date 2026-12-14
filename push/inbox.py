@@ -3,8 +3,9 @@
 
 """Inbox targets: post to a notification inbox's publish API (`POST <url>/<channel>`).
 
-Each item becomes one message with its link in `links`; a digest becomes one message
-titled by its date, its sources cited inline (no `links`: they would repeat the body). An item's `meta` may carry `priority` and
+Each item becomes one message with its link in `links`; a digest becomes one message per
+topic, titled by the topic's label, its sources cited inline (no `links`: they would repeat
+the body). An item's `meta` may carry `priority` and
 `level` (overriding the task's), `skip_image` (no `images`), `fields` (shown as the message's `meta`) and `tags`
 (after the task's configured tags and its name).
 The inbox's URL and token come from the task's `inbox` push block, then the global
@@ -190,30 +191,43 @@ def _render_paragraph(para: MemoryParagraph, cite_map: dict[int, Citation] | Non
     text = para.text.rstrip()
     if links := _citation_links(para, cite_map):
         text += " " + " ".join(links)
-    if para.section:
-        return f"### {para.section}\n\n{text}"
     return text
 
 
-def _digest_envelope(
+def _topic_ident(date_str: str, para: MemoryParagraph, index: int) -> str:
+    """A topic message's id within its task: a rerun the same day replaces it."""
+    return f"{date_str}:{para.topic or index}"
+
+
+def _topic_envelopes(
     name: str,
     memory: list[MemoryParagraph],
     cite_map: dict[int, Citation] | None,
     inbox: dict,
-) -> dict | None:
-    paragraphs = [_render_paragraph(p, cite_map) for p in memory if p.text.strip()]
-    if not paragraphs:
-        return None
+) -> list[tuple[str, MemoryParagraph, dict]]:
+    """One (id, paragraph, envelope) per topic: titled by its label, its section as a tag.
+
+    A section is set only on the first topic of a group, so the ones after inherit it.
+    """
     date_str = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
-    envelope = {
-        "title": date_str,
-        "body": _cut_bytes("\n\n".join(paragraphs), _BODY_LIMIT),
-        "source": _cut(name, _SOURCE_LIMIT),
-        "tags": _tags(inbox),
-        "priority": inbox.get("priority"),
-        "level": inbox.get("level"),
-    }
-    return {k: v for k, v in envelope.items() if v is not None}
+    out: list[tuple[str, MemoryParagraph, dict]] = []
+    section = None
+    for index, para in enumerate(memory):
+        section = para.section or section
+        if not para.text.strip():
+            continue
+        ident = _topic_ident(date_str, para, index)
+        envelope = {
+            "title": _cut(para.label, _TITLE_LIMIT) or date_str,
+            "body": _cut_bytes(_render_paragraph(para, cite_map), _BODY_LIMIT),
+            "source": _cut(name, _SOURCE_LIMIT),
+            "tags": _tags(inbox, *([section] if section else [])),
+            "priority": inbox.get("priority"),
+            "level": inbox.get("level"),
+            "key": message_key(name, ident),
+        }
+        out.append((ident, para, {k: v for k, v in envelope.items() if v is not None}))
+    return out
 
 
 async def post_to_inbox(session: aiohttp.ClientSession, cfg: dict, envelope: dict) -> str:
@@ -295,22 +309,26 @@ class InboxItemTarget(Target):
 
 
 class InboxDigestTarget(Target):
-    """Posts the memory digest as one inbox message. Raises when the inbox refuses it."""
+    """Posts the memory digest as one inbox message per topic.
+
+    Raises when the inbox refuses any of them, after trying the rest: the run saves no
+    state, and the rerun's topics replace today's by key rather than repeating them.
+    """
 
     async def push(self, ctx: PushContext, cfg: dict, session) -> set[str]:
         if not ctx.memory:
             return set()
-        envelope = _digest_envelope(
-            cfg.get("name") or "digest",
-            ctx.memory,
-            ctx.cite_map,
-            get_inbox_cfg(cfg),
-        )
-        if envelope is None:
-            return set()
-        try:
-            await post_to_inbox(session, cfg, envelope)
-        except (InboxError, aiohttp.ClientError, TimeoutError) as exc:
-            log.error("[%s] Inbox digest post failed: %s", cfg.get("name") or "?", exc)
-            raise
+        name = cfg.get("name") or "digest"
+        envelopes = _topic_envelopes(name, ctx.memory, ctx.cite_map, get_inbox_cfg(cfg))
+        refused: Exception | None = None
+        for i, (ident, _, envelope) in enumerate(envelopes):
+            if i:
+                await asyncio.sleep(PACE_SECONDS)
+            try:
+                await post_to_inbox(session, cfg, envelope)
+            except (InboxError, aiohttp.ClientError, TimeoutError) as exc:
+                log.error("[%s] Inbox digest post failed for %s: %s", name, ident, exc)
+                refused = exc
+        if refused is not None:
+            raise refused
         return set()

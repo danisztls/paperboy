@@ -5,8 +5,9 @@
 
 from datetime import UTC, datetime, timedelta
 
-from pipeline import CoverageUpdate
+from pipeline import CoverageUpdate, CurateResult
 from tasks.feed_state import LEDGER_ACTIVE_DAYS, apply_coverage
+from tasks.feeds import _select_passing
 
 # Dynamic so seeded/continued topics land inside the LEDGER_ACTIVE_DAYS window
 # regardless of when the suite runs (a fixed date here is a time bomb).
@@ -117,3 +118,25 @@ def test_rollups_carry_forward_across_runs():
     cov = apply_coverage(prev, [_cu(None, "New thing", "fresh state")], NOW)
     assert any(r["period"] == "2026-04" for r in cov["rollups"])  # prior rollup preserved
     assert cov["ledger"][0]["id"] == "new-thing"  # new active topic added
+
+
+def test_digest_topics_carry_the_ledger_id_they_get():
+    prev = {"ledger": [{"id": "us-iran", "label": "US–Iran", "frequency": 3, "last_seen": "x"}]}
+    coverage = [
+        CoverageUpdate(continues="us-iran", label="US–Iran war", state="s", citations=[]),
+        CoverageUpdate(continues="made-up", label="Eleição 2026", state="s", citations=[]),
+        CoverageUpdate(continues=None, label="Eleição 2026", state="s", citations=[]),
+    ]
+    result = CurateResult(items=[], coverage=coverage, cite_map={})
+    _, _, memory, _, _ = _select_passing(
+        result, [], explain=False, ledger_ids=[e["id"] for e in prev["ledger"]]
+    )
+    assert [(p.topic, p.label) for p in memory] == [
+        ("us-iran", "US–Iran war"),
+        ("eleicao-2026", "Eleição 2026"),
+        ("eleicao-2026", "Eleição 2026"),
+    ]
+    ledger_ids = {
+        e["id"] for e in apply_coverage(prev, coverage, "2026-12-14T00:00:00+00:00")["ledger"]
+    }
+    assert {p.topic for p in memory} <= ledger_ids

@@ -24,6 +24,8 @@ class MemoryParagraph(NamedTuple):
     text: str
     citations: list[int]
     section: str | None = None  # thematic heading; set only on the first para of a group
+    topic: str | None = None  # coverage-ledger topic id (feed_state.topic_id)
+    label: str | None = None  # the topic's label, its inbox message title
 
 
 class CoverageUpdate(NamedTuple):

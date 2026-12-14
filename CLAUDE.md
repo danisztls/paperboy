@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A personal notifier that posts to Discord webhooks on a cron schedule. Supported task types:
 
 - **RSS** — polls feeds, posts new entries as Discord embeds, tracks seen entries. A `youtube` pull item is sugar over `feed` (`config.get_feeds` builds the `videos.xml?channel_id=<id>` URL from `channel_id`); everything downstream treats it as a feed.
-- **Digest** — like RSS but all passing entries are collected and posted as a single text message (splits on 2000-char limit). No OG image fetching. Uses `[Title](<url>)` to suppress Discord link previews.
+- **Digest** — like RSS but all passing entries are collected into one briefing paragraph per topic: posted to Discord as a single text message (splits on 2000-char limit), to the inbox as one message per topic. No OG image fetching. Uses `[Title](<url>)` to suppress Discord link previews.
 - **Real-estate** — structured listings from real-estate portals. vasco's `realestate` adapter fetches (HTTP-first, auto-escalating to Camoufox browser on bot-blocked sites) and parses the source portal (vivareal) into normalized listing dicts; paperboy maps those to `Item`s and applies its own policy (`min_area_per_room`, `max_items`, dedup).
 - **Research** — an agentic loop over vasco's real search + `fetch`/`extract` (via vascod): the LLM searches, reads promising pages, then synthesizes a cited plain-text answer. DeepSeek primary, Gemini fallback. No provider `web_search`.
 - **Weather** — fetches the daily forecast from Open-Meteo (no API key) and posts a `wttr.in`-style text report. `kind: smart` switches to a signal-only variant gated by σ-based anomaly thresholds against climate normals + past 7 days.

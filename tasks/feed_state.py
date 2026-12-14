@@ -6,6 +6,7 @@
 import logging
 import re
 import unicodedata
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
 from pipeline import CoverageUpdate, Item
@@ -28,6 +29,13 @@ def _slugify(label: str) -> str:
     return s[:48] or "topic"
 
 
+def topic_id(update: CoverageUpdate, known: Iterable[str]) -> str:
+    """The ledger id an update lands on: the topic it continues when that exists, else its label's slug."""
+    if update.continues and update.continues in known:
+        return update.continues
+    return _slugify(update.label)
+
+
 def apply_coverage(
     prev_coverage: dict, coverage: list[CoverageUpdate] | None, now_iso: str
 ) -> dict:
@@ -43,7 +51,7 @@ def apply_coverage(
     """
     by_id = {e["id"]: dict(e) for e in prev_coverage.get("ledger", [])}
     for u in coverage or []:
-        tid = u.continues if (u.continues and u.continues in by_id) else _slugify(u.label)
+        tid = topic_id(u, by_id)
         entry = by_id.get(tid)
         if entry is None:
             entry = {"id": tid, "label": u.label, "first_seen": now_iso, "frequency": 0}
