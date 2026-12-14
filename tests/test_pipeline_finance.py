@@ -449,3 +449,91 @@ async def test_monitor_post_failure_keeps_the_old_baseline(monkeypatch, mock_htt
         result = await process_finance_task(cfg, state, make_ctx(session))
 
     assert result == {}
+
+
+def _macro_cfg(name="test-macro"):
+    return {
+        "name": name,
+        "pull": [{"finance": {"macro": ["br"]}}],
+        "push": [{"discord": {"webhook": WEBHOOK_URL, "wrap": False}}],
+    }
+
+
+def _mock_br(mock_http, *, focus_status=200):
+    import re
+    from datetime import date
+
+    year = date.today().year
+    mock_http.get(
+        "https://www.bcb.gov.br/api/servico/sitebcb/historicotaxasjuros",
+        payload={
+            "conteudo": [
+                {"DataReuniaoCopom": "2026-12-09T03:00:00Z", "MetaSelic": 13.25},
+                {"DataReuniaoCopom": "2026-11-04T03:00:00Z", "MetaSelic": 13.75},
+            ]
+        },
+    )
+    mock_http.get(
+        re.compile(r"https://apisidra\.ibge\.gov\.br/.*"),
+        payload=[{"V": "Valor"}, {"V": "4.82", "D3C": "202611"}],
+    )
+
+    def row(ind, data, ref, med):
+        return {"Indicador": ind, "Data": data, "DataReferencia": str(ref), "Mediana": med}
+
+    mock_http.get(
+        re.compile(r"https://olinda\.bcb\.gov\.br/.*"),
+        status=focus_status,
+        payload={
+            "value": [
+                row("IPCA", "2026-12-11", year, 5.20),
+                row("IPCA", "2026-12-04", year, 5.18),
+                row("IPCA", "2026-12-11", year + 1, 5.32),
+                row("IPCA", "2026-12-04", year + 1, 5.32),
+                row("Câmbio", "2026-12-11", year, 5.6),
+            ]
+        },
+    )
+
+
+async def test_macro_br_reports_policy_rate_inflation_and_focus(mock_http):
+    from datetime import date
+
+    year = date.today().year
+    _mock_br(mock_http)
+    mock_http.post(WEBHOOK_URL, status=204)
+    async with aiohttp.ClientSession() as session:
+        result = await process_finance_task(_macro_cfg(), {}, make_ctx(session))
+
+    assert result["test-macro"]["last_run"]
+    body = _get_posted_body(mock_http)
+    assert "## 🏦 Brazil · " in body  # the title as Discord's heading
+    assert "**target**: 13.25% (COPOM Dec 9, −0.50)" in body
+    assert (
+        f"**12m**: 4.82% (Nov 2026) | **Focus**: {year} 5.20% (+0.02) · {year + 1} 5.32%\n" in body
+    )
+    assert f"### USD/BRL\n**Focus**: {year} R$ 5.60" in body
+    assert "GDP" not in body  # no data, no section
+
+
+async def test_macro_keeps_what_answered_when_one_source_fails(mock_http):
+    _mock_br(mock_http, focus_status=503)
+    mock_http.post(WEBHOOK_URL, status=204)
+    async with aiohttp.ClientSession() as session:
+        await process_finance_task(_macro_cfg(), {}, make_ctx(session))
+
+    body = _get_posted_body(mock_http)
+    assert "**target**: 13.25%" in body and "**12m**: 4.82%" in body
+    assert "Focus" not in body
+
+
+def test_config_checks_the_macro_regions():
+    from config import validate_config
+
+    assert validate_config({"tasks": [_macro_cfg()]}) == []
+    bad = _macro_cfg()
+    bad["pull"] = [{"finance": {"macro": ["xx"]}}]
+    assert validate_config({"tasks": [bad]})
+    both = _macro_cfg()
+    both["pull"] = [{"finance": {"macro": ["br"], "report": {"stocks": ["AAPL"]}}}]
+    assert validate_config({"tasks": [both]})

@@ -267,11 +267,11 @@ tasks:
   #         webhook: !secret discord_webhook_weather
 
   # Finance task: pulls quotes from yfinance and posts to Discord. Detected by pull
-  # containing a finance item. Two mutually-exclusive sub-modes per finance block:
+  # containing a finance item. Three mutually-exclusive sub-modes per finance block:
   #
   # 1. report: periodic snapshot of a list of tickers — current price, weekly change,
-  #    52w range with % distance from current. Renders an "## 📊 Report" H2 header
-  #    followed by "### TICKER" + "$price | ±N.N% wk | 52w: ..." per ticker.
+  #    52w range with % distance from current, each price in the ticker's own currency.
+  #    Titled "📊 <date>", then "### TICKER" + "now | week | 52w" per ticker.
   # - name: finance-report
   #   period: 7d
   #   pull:
@@ -304,6 +304,20 @@ tasks:
   #           - {ticker: MSFT, delta: 0.05, price: [400, 460]}
   #           - {ticker: "BTC-USD", delta: 0.02}                       # inferred crypto
   #           - {ticker: "ITSA4.SA", delta: 0.05}                      # inferred b3
+  #   push:
+  #     - discord:
+  #         webhook: !secret discord_webhook_finance
+  #         wrap: false
+  #
+  # 3. macro: a country's policy rate, inflation and the market's expectations, as one
+  #    report per region. `br`: the Selic target from the last COPOM meeting, the
+  #    12-month IPCA (IBGE), and the Focus survey's medians for IPCA, Selic, USD/BRL
+  #    and GDP this year and next, each with its change over the week. Open APIs, no key.
+  # - name: macro
+  #   period: 7d
+  #   pull:
+  #     - finance:
+  #         macro: [br]
   #   push:
   #     - discord:
   #         webhook: !secret discord_webhook_finance

@@ -322,6 +322,32 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
     return PullResult(new_items=[item], current_items=[])
 
 
+_REGION_NAMES = {"br": "Brazil"}
+
+
+async def _pull_macro(regions: list[str], session: aiohttp.ClientSession) -> PullResult | None:
+    """One report per region (`pull/macro.py`); None when every region failed."""
+    from pull import macro
+
+    now_local = datetime.now().astimezone()
+    items: list[Item] = []
+    for region in regions:
+        body = await macro.REGIONS[region](session, now_local.date())
+        if body is None:
+            log.error("[finance] Macro report for %s: every source failed", region)
+            continue
+        items.append(
+            Item(
+                id=f"{region}:{now_local.date().isoformat()}",
+                title=f"🏦 {_REGION_NAMES.get(region, region.upper())} · {_header_date(now_local)}",
+                source="finance",
+                body=body,
+                meta={"heading": True},
+            )
+        )
+    return PullResult(new_items=items, current_items=[]) if items else None
+
+
 def _band_side(price: float, low: float, high: float) -> str:
     if price < low:
         return "below"
@@ -453,7 +479,8 @@ async def _pull_monitor(
 
 
 class FinanceSource(Source):
-    """Two modes via cfg sub-key: `report` (one-way pull) or `monitor` (bidirectional state).
+    """Three modes via cfg sub-key: `report` and `macro` (one-way pulls) or `monitor`
+    (bidirectional state).
 
     Monitor mode threads state through cfg: `_state_tickers` (input) and
     `_new_state_tickers` (output set as a side-effect on cfg, read by tasks.py).
@@ -468,6 +495,8 @@ class FinanceSource(Source):
         task_name = cfg.get("_task_name", "finance")
         if "report" in cfg:
             return await _pull_report(cfg["report"], task_name)
+        if "macro" in cfg:
+            return await _pull_macro(list(cfg["macro"]), session)
         if "monitor" in cfg:
             state_tickers = cfg.get("_state_tickers", {})
             last_run = cfg.get("_last_run")
@@ -476,5 +505,5 @@ class FinanceSource(Source):
             )
             cfg["_new_state_tickers"] = new_tickers
             return result
-        log.error("[finance] cfg has neither 'report' nor 'monitor'")
+        log.error("[finance] cfg has none of 'report', 'macro', 'monitor'")
         return None

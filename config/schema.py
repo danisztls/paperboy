@@ -349,12 +349,15 @@ class _PullFinanceItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     report: _PullFinanceReport | None = None
     monitor: list[_PullFinanceMonitorRule] | None = None
+    macro: list[Literal["br"]] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _exactly_one(self):
-        present = [k for k in ("report", "monitor") if k in self.model_fields_set]
+        present = [k for k in ("report", "monitor", "macro") if k in self.model_fields_set]
         if len(present) != 1:
-            raise ValueError("finance pull item must have exactly one key: 'report' or 'monitor'")
+            raise ValueError(
+                "finance pull item must have exactly one key: 'report', 'monitor' or 'macro'"
+            )
         return self
 
 
