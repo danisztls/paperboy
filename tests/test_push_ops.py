@@ -46,6 +46,7 @@ async def test_errors_are_reported_as_one_error_message(mock_http, buffer):
             "- tests.ops: Task failed: boom",
             "source": "paperboy",
             "level": "error",
+            "tags": {"project": ["paperboy"]},
         }
     ]
 

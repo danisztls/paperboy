@@ -5,7 +5,8 @@
 
 `ErrorBuffer` is a logging handler that keeps every ERROR record logged while tasks
 run; `report_errors` posts them as one `level: error` message after the run. Nothing
-is sent when the run logged no errors or no ops channel is configured.
+is sent when the run logged no errors or no ops channel is configured. The message is
+tagged `paperboy` in the group `project`, where releases put a repo's name.
 """
 
 import logging
@@ -46,6 +47,7 @@ def _envelope(buffer: ErrorBuffer, run_label: str) -> dict:
         "body": body,
         "source": "paperboy",
         "level": "error",
+        "tags": {"project": ["paperboy"]},
     }
 
 

@@ -32,7 +32,7 @@ Collection only: nothing reads the answers yet (ideas in `TODO.md`). The inbox s
 
 ## `ops.py` — the run's own errors
 
-`ErrorBuffer` is a logging handler `main._async_main` puts on the root logger for the task run (gather through `merge_task_results`, so task crashes count). `report_errors(session, config, buffer, run_label)` then posts every ERROR record as one `level: error` message, `paperboy: N errors · <run time>`, to the global `inbox.ops_channel` (first 50 lines, first line of each message). Nothing is sent without errors or an ops channel; a failure to report only warns.
+`ErrorBuffer` is a logging handler `main._async_main` puts on the root logger for the task run (gather through `merge_task_results`, so task crashes count). `report_errors(session, config, buffer, run_label)` then posts every ERROR record as one `level: error` message, `paperboy: N errors · <run time>` tagged `paperboy` in the group `project` (as releases tag a repo), to the global `inbox.ops_channel` (first 50 lines, first line of each message). Nothing is sent without errors or an ops channel; a failure to report only warns.
 
 ## `file.py` — file-based targets
 
