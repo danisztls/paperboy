@@ -363,8 +363,7 @@ class DiscordTextTarget(Target):
                 log.debug("[%s] Posted text (%d chars)", item.source, len(item.body))
             except Exception:
                 log.error("Skipping item %s due to post failure", item.id)
-                if item.url:
-                    failed.add(item.url)
+                failed.add(item.url or item.id)
         return failed
 
 

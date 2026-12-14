@@ -131,7 +131,7 @@ async def test_weather_api_failure(mock_http):
 
 
 async def test_weather_post_failure(mock_http):
-    """Discord 400 is logged but does not prevent state from being saved (matches search task behavior)."""
+    """A report the primary target refuses saves no state, so the next run posts it again."""
     today_str = date.today().isoformat()
     cfg = make_weather_cfg()
     url = build_url(cfg["pull"][0]["weather"])
@@ -142,9 +142,7 @@ async def test_weather_post_failure(mock_http):
     async with aiohttp.ClientSession() as session:
         result = await process_weather_task(cfg, {}, make_ctx(session))
 
-    # DiscordTextTarget.push() handles errors internally (logs, returns failed set, does not raise)
-    # so the task saves last_run — consistent with how process_research_task behaves
-    assert "test-weather" in result
+    assert result == {}
 
 
 async def test_weather_uv_below_threshold(mock_http):

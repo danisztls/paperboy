@@ -126,6 +126,21 @@ def _abs_url(base: str, u: str | None) -> str | None:
     return urljoin(base, u.strip())
 
 
+def _fields(listing: dict) -> dict:
+    """The listing's numbers, for the inbox message's `meta` (absent values dropped)."""
+    fields = {
+        "price": listing.get("price"),
+        "condo_fee": listing.get("condo_fee"),
+        "iptu": listing.get("iptu"),
+        "area_m2": listing.get("area"),
+        "bedrooms": listing.get("bedrooms"),
+        "bathrooms": listing.get("bathrooms"),
+        "parking": listing.get("parking"),
+        "neighborhood": listing.get("neighborhood"),
+    }
+    return {k: v for k, v in fields.items() if v not in (None, "")}
+
+
 def _to_item(listing: dict, source: str) -> Item:
     title = listing.get("title") or _title(listing)
     url = listing["url"]
@@ -139,7 +154,7 @@ def _to_item(listing: dict, source: str) -> Item:
         body=_format_body(listing),
         image=image,
         images=images,
-        meta={k: listing.get(k) for k in _META_FIELDS},
+        meta={k: listing.get(k) for k in _META_FIELDS} | {"fields": _fields(listing)},
     )
 
 

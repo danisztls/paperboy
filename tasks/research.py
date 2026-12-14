@@ -53,7 +53,9 @@ async def process_research_task(task_cfg: dict, state: dict, ctx: RunContext) ->
             ctx.record_push(len(items))
             return {}
 
-        if not await deliver_text(ctx, task_cfg, items, name):
+        # No retry: a retry would re-run the whole research loop, and the answer is
+        # already kept in this run's eval trace.
+        if not await deliver_text(ctx, task_cfg, items, name, retry=False):
             return {}
         ctx.record_push(len(items))
         return {name: {"last_run": utc_now_iso()}}

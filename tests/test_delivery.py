@@ -10,8 +10,9 @@ import pytest
 from yarl import URL
 
 import push.discord
+from pipeline import Item
 from tasks import process_feed_task
-from tasks.delivery import notify_targets
+from tasks.delivery import deliver_text, notify_targets
 from tests.conftest import WEBHOOK_URL, load_fixture, make_ctx
 
 FEED_URL = "https://feed.example/rss"
@@ -119,3 +120,13 @@ async def test_a_digest_the_primary_inbox_refuses_saves_no_state(mock_http, fake
 
     assert result == {}
     assert _posted(mock_http, CHANNEL_URL)
+
+
+async def test_a_research_answer_the_inbox_refuses_still_saves_state(mock_http):
+    mock_http.post(CHANNEL_URL, status=500, body="down")
+    item = Item(id="q:2026-12-14T10:00:00+00:00", title="q", source="q", body="Answer.")
+    async with aiohttp.ClientSession() as session:
+        ctx = make_ctx(session)
+        assert not await deliver_text(ctx, _task([INBOX_PUSH]), [item], "q")
+        mock_http.post(CHANNEL_URL, status=500, body="down")
+        assert await deliver_text(ctx, _task([INBOX_PUSH]), [item], "q", retry=False)

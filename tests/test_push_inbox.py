@@ -64,7 +64,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "time": "2026-12-13T04:00:00Z",
             "priority": 2,
             "level": "warning",
-            "key": message_key("world-news", "https://example.org/1"),
+            "key": message_key("world-news", "1"),
         },
         {
             "title": "Second",
@@ -74,7 +74,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "time": "2026-12-13T05:00:00Z",
             "priority": 2,
             "level": "warning",
-            "key": message_key("world-news", "https://example.org/2"),
+            "key": message_key("world-news", "2"),
         },
     ]
     assert posts[0][1] == {"Authorization": "Bearer inb_test"}
@@ -215,3 +215,54 @@ def test_config_accepts_an_inbox_block_and_checks_it():
     assert any("priority" in e for e in errors)
     assert any("level" in e for e in errors)
     assert any("ops_channel" in e for e in errors)
+
+
+async def test_an_item_sets_its_own_priority_level_and_fields(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
+    fields = {f"k{i}": i for i in range(25)} | {"none": None, "list": [1], "long": "x" * 600}
+    item = Item(
+        id="1",
+        title="Alert",
+        source="s",
+        filter_pass=True,
+        filter_reason="Big move.",
+        meta={"priority": 5, "level": "error", "fields": fields},
+    )
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(
+            PushContext(items=[item]), _cfg(priority=2, level="warning"), session
+        )
+
+    envelope = _posts(mock_http)[0][0]
+    assert envelope["priority"] == 5 and envelope["level"] == "error"
+    meta = envelope["meta"]
+    assert len(meta) == 20 and meta["why"] == "Big move." and meta["k0"] == 0
+    assert "none" not in meta and "list" not in meta
+
+
+async def test_a_digest_links_its_most_cited_sources(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
+    memory = [
+        MemoryParagraph(text="A.", citations=[1, 2, 2]),
+        MemoryParagraph(text="B.", citations=[2, 3]),
+        MemoryParagraph(text="C.", citations=[2, 4, 5]),
+        MemoryParagraph(text="D.", citations=[3]),
+    ]
+    cite_map = {
+        1: Citation("One", "https://example.org/1"),
+        2: Citation("Two", "https://example.org/2"),
+        3: Citation("Three", "https://example.org/3"),
+        4: Citation("Four", "https://example.org/4"),
+        5: Citation("Five", None),
+    }
+    async with aiohttp.ClientSession() as session:
+        await InboxDigestTarget().push(
+            PushContext(items=[], memory=memory, cite_map=cite_map), _cfg(), session
+        )
+
+    links = _posts(mock_http)[0][0]["links"]
+    assert links[:2] == [
+        {"url": "https://example.org/2", "label": "Two"},
+        {"url": "https://example.org/3", "label": "Three"},
+    ]
+    assert len(links) == 3

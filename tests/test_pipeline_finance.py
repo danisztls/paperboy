@@ -317,6 +317,7 @@ async def test_monitor_skips_closed_market(monkeypatch, mock_http):
     # Freeze the clock to a Saturday — us_equity closed, crypto open.
     saturday = _utc(2026, 5, 16, 12, 0, "America/New_York")
     monkeypatch.setattr(finance, "_now_utc", lambda: saturday)
+    mock_http.post(WEBHOOK_URL, status=204)  # BTC-USD's move fires an alert
 
     cfg = _monitor_cfg(
         rules=[
@@ -344,3 +345,68 @@ async def test_monitor_skips_closed_market(monkeypatch, mock_http):
     out = result["test-finance-monitor"]
     assert out["tickers"]["AAPL"] == {"last_price": 220.50}
     assert out["tickers"]["BTC-USD"]["last_price"] == 100.00
+
+
+async def test_monitor_inbox_message_names_the_alerts_and_a_band_exit_is_louder(
+    monkeypatch, mock_http, market_open
+):
+    from yarl import URL
+
+    channel = "https://inbox.example/finance"
+    _patch_fast(monkeypatch, {"AAPL": _quote("AAPL", 208.50), "NVDA": _quote("NVDA", 955.20)})
+    mock_http.post(channel, status=200, payload={"id": "a"})
+    cfg = {
+        **_monitor_cfg(
+            rules=[
+                {"ticker": "AAPL", "delta": 0.05},
+                {"ticker": "NVDA", "delta": 0.50, "price": [800.0, 950.0]},
+            ]
+        ),
+        "push": [
+            {
+                "inbox": {
+                    "channel": "finance",
+                    "url": "https://inbox.example",
+                    "token": "inb_test",
+                    "priority": 4,
+                }
+            }
+        ],
+    }
+    state = {
+        "tasks": {
+            "test-finance-monitor": {
+                "last_run": "2026-05-17T14:17:00+00:00",
+                "tickers": {
+                    "AAPL": {"last_price": 220.50},
+                    "NVDA": {"last_price": 900.00, "band_side": "in"},
+                },
+            }
+        }
+    }
+    async with aiohttp.ClientSession() as session:
+        await process_finance_task(cfg, state, make_ctx(session))
+
+    envelope = mock_http.requests[("POST", URL(channel))][0].kwargs["json"]
+    assert envelope["title"] == "AAPL ↓ 5.4% · NVDA $950.00 (band high)"
+    assert envelope["priority"] == 5
+    assert envelope["meta"]["NVDA"] == "$955.20 · crossed: $950.00 (band high)"
+    assert envelope["meta"]["AAPL"].startswith("$208.50 · ")
+
+
+async def test_monitor_post_failure_keeps_the_old_baseline(monkeypatch, mock_http, market_open):
+    _patch_fast(monkeypatch, {"AAPL": _quote("AAPL", 208.50)})
+    mock_http.post(WEBHOOK_URL, status=400)
+    cfg = _monitor_cfg(rules=[{"ticker": "AAPL", "delta": 0.05}])
+    state = {
+        "tasks": {
+            "test-finance-monitor": {
+                "last_run": "2026-05-17T14:17:00+00:00",
+                "tickers": {"AAPL": {"last_price": 220.50}},
+            }
+        }
+    }
+    async with aiohttp.ClientSession() as session:
+        result = await process_finance_task(cfg, state, make_ctx(session))
+
+    assert result == {}

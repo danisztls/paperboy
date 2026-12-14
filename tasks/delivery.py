@@ -65,7 +65,8 @@ async def deliver(
 ) -> set[str] | None:
     """Post to the primary target, then the rest.
 
-    Returns the urls of items the primary failed to post, or None when the task
+    Returns the items the primary failed to post (url, or id for a url-less
+    item), or None when the task
     must not save state (a digest or text post the primary refused outright, or
     a task with no notifying target).
     """
@@ -92,7 +93,7 @@ async def deliver(
     delivered = push_ctx
     if failed:
         delivered = dc_replace(
-            push_ctx, items=[it for it in push_ctx.items if it.url not in failed]
+            push_ctx, items=[it for it in push_ctx.items if (it.url or it.id) not in failed]
         )
     for other in rest:
         try:
@@ -102,6 +103,20 @@ async def deliver(
     return failed
 
 
-async def deliver_text(ctx: RunContext, task_cfg: dict, items: list[Item], name: str) -> bool:
-    """Post plain-text reports (research, weather, finance). False means: don't save state."""
-    return await deliver(ctx, task_cfg, PushContext(items=items), name, mode="text") is not None
+async def deliver_text(
+    ctx: RunContext, task_cfg: dict, items: list[Item], name: str, *, retry: bool = True
+) -> bool:
+    """Post plain-text reports (research, weather, finance). False means: don't save state.
+
+    With `retry`, a report the primary failed to post holds back state, so the next run
+    posts it again (weather and finance: a cheap re-pull, and the same item id gives the
+    inbox the same key, so a report that did arrive is replaced rather than repeated).
+    Without it only an outright refusal does.
+    """
+    failed = await deliver(ctx, task_cfg, PushContext(items=items), name, mode="text")
+    if failed is None:
+        return False
+    if failed and retry:
+        log.error("[%s] Report not posted — state not saved, retrying next run", name)
+        return False
+    return True

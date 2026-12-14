@@ -42,6 +42,7 @@ class Alert:
     current_price: float
     label: str  # e.g. "15min", "crossed" — rendered as the bold key
     value: str  # e.g. "↓ 5.4%", "$215.00 (band low)" — rendered as the value
+    band_exit: bool = False  # left the price band (not "back in band")
 
 
 # --- yfinance fetchers (sync; called via asyncio.to_thread). ---
@@ -176,16 +177,50 @@ def _format_report(quotes: dict[str, Quote | None], now_local: datetime) -> str:
     return "\n".join(lines)
 
 
+def _report_fields(quotes: dict[str, Quote | None]) -> dict[str, str]:
+    """Per-ticker price and weekly change, for the inbox message's `meta`."""
+    fields: dict[str, str] = {}
+    for ticker, q in quotes.items():
+        if q is None:
+            continue
+        text = f"${_fmt_price(q.price)}"
+        if q.week_ago_price:
+            text += (
+                f" · week {_fmt_pct_signed((q.price - q.week_ago_price) / q.week_ago_price * 100)}"
+            )
+        fields[ticker] = text
+    return fields
+
+
+def _group_alerts(alerts: list[Alert]) -> dict[str, list[Alert]]:
+    by_ticker: dict[str, list[Alert]] = {}
+    for a in alerts:
+        by_ticker.setdefault(a.ticker, []).append(a)
+    return by_ticker
+
+
+def _monitor_title(alerts: list[Alert]) -> str:
+    """One line naming what fired, e.g. `NVDA ↓ 5.4% · AAPL $215.00 (band low)`."""
+    return " · ".join(
+        f"{ticker} {' | '.join(a.value for a in group)}"
+        for ticker, group in _group_alerts(alerts).items()
+    )
+
+
+def _monitor_fields(alerts: list[Alert]) -> dict[str, str]:
+    return {
+        ticker: f"${_fmt_price(group[0].current_price)} · "
+        + " | ".join(f"{a.label}: {a.value}" for a in group)
+        for ticker, group in _group_alerts(alerts).items()
+    }
+
+
 def _format_monitor(alerts: list[Alert], now_local: datetime) -> str:
     lines = [f"## 🚨 {_header_date(now_local, with_time=True)}"]
 
     # Group by ticker so a single ticker firing multiple alerts (delta + level)
     # renders as one section with all parts joined by `|`.
-    by_ticker: dict[str, list[Alert]] = {}
-    for a in alerts:
-        by_ticker.setdefault(a.ticker, []).append(a)
-
-    for ticker, group in by_ticker.items():
+    for ticker, group in _group_alerts(alerts).items():
         lines.append(f"### {ticker}")
         parts = [f"**now**: ${_fmt_price(group[0].current_price)}"]
         parts.extend(f"**{a.label}**: {a.value}" for a in group)
@@ -287,6 +322,7 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
         title=task_name,
         source="finance",
         body=body,
+        meta={"fields": _report_fields(quotes)},
     )
     return PullResult(new_items=[item], current_items=[])
 
@@ -391,6 +427,7 @@ async def _pull_monitor(
                         current_price=q.price,
                         label="crossed",
                         value=value,
+                        band_exit=new_side != "in",
                     )
                 )
             entry["band_side"] = new_side
@@ -401,12 +438,16 @@ async def _pull_monitor(
     if alerts:
         now_local = datetime.now().astimezone()
         body = _format_monitor(alerts, now_local)
+        meta: dict = {"fields": _monitor_fields(alerts)}
+        if any(a.band_exit for a in alerts):
+            meta["priority"] = 5  # leaving a price band is louder than a plain move
         new_items = [
             Item(
                 id=now.replace(microsecond=0).isoformat(),
-                title=task_name,
+                title=_monitor_title(alerts),
                 source="finance-monitor",
                 body=body,
+                meta=meta,
             )
         ]
 

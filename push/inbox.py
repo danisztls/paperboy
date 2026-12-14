@@ -3,7 +3,9 @@
 
 """Inbox targets: post to a notification inbox's publish API (`POST <url>/<channel>`).
 
-Each item becomes one message with its link in `links`; a digest becomes one message.
+Each item becomes one message with its link in `links`; a digest becomes one message
+with its most cited sources as `links`. An item's `meta` may carry `priority` and
+`level` (overriding the task's) and `fields` (shown as the message's `meta`).
 The inbox's URL and token come from the task's `inbox` push block, then the global
 `inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables.
 """
@@ -27,6 +29,10 @@ _BODY_LIMIT = 32 * 1024
 _SOURCE_LIMIT = 100
 _URL_LIMIT = 2048
 _META_TEXT_LIMIT = 500
+_META_KEYS = 20
+_META_KEY_LIMIT = 64
+_LINKS = 3
+_LINK_LABEL_LIMIT = 100
 _FAR_FUTURE = datetime.max.replace(tzinfo=UTC)
 # The inbox takes 60 messages a minute per token; one a second keeps a big batch under it.
 PACE_SECONDS = 1.0
@@ -77,9 +83,21 @@ def _cut(text: str | None, limit: int) -> str | None:
 
 
 def _item_meta(item: Item) -> dict | None:
+    """The inbox's `meta`: a source's `Item.meta["fields"]`, then the curate reason as `why`."""
+    meta: dict = {}
+    for key, value in (item.meta.get("fields") or {}).items():
+        if value is None or isinstance(value, (dict, list, tuple)) or len(meta) >= _META_KEYS:
+            continue
+        if isinstance(value, str):
+            value = _cut(value, _META_TEXT_LIMIT)
+            if not value:
+                continue
+        meta[str(key)[:_META_KEY_LIMIT]] = value
     if item.filter_reason and item.filter_pass is not False:
-        return {"why": item.filter_reason.strip()[:_META_TEXT_LIMIT]}
-    return None
+        if len(meta) >= _META_KEYS:
+            meta.pop(next(reversed(meta)))
+        meta["why"] = item.filter_reason.strip()[:_META_TEXT_LIMIT]
+    return meta or None
 
 
 def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
@@ -95,9 +113,9 @@ def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
         "time": item.published.astimezone(UTC).isoformat().replace("+00:00", "Z")
         if item.published
         else None,
-        "priority": inbox.get("priority"),
-        "level": inbox.get("level"),
-        "key": message_key(task, item.url or item.id),
+        "priority": item.meta.get("priority") or inbox.get("priority"),
+        "level": item.meta.get("level") or inbox.get("level"),
+        "key": message_key(task, item.id),
         "meta": _item_meta(item),
     }
     return {k: v for k, v in envelope.items() if v is not None}
@@ -118,6 +136,26 @@ def _render_paragraph(para: MemoryParagraph, cite_map: dict[int, Citation] | Non
     return text
 
 
+def _digest_links(
+    memory: list[MemoryParagraph], cite_map: dict[int, Citation] | None
+) -> list[dict] | None:
+    """The digest's most cited sources (up to 3), most cited first, as the message's links."""
+    counts: dict[str, int] = {}
+    labels: dict[str, str] = {}
+    for para in memory:
+        for id_ in dict.fromkeys(para.citations):
+            cit = (cite_map or {}).get(id_)
+            if not cit or not cit.url or not cit.url.startswith(("http://", "https://")):
+                continue
+            if len(cit.url) > _URL_LIMIT:
+                continue
+            counts[cit.url] = counts.get(cit.url, 0) + 1
+            labels.setdefault(cit.url, cit.source)
+    top = sorted(counts, key=lambda u: -counts[u])[:_LINKS]
+    links = [{"url": u, "label": _cut(labels[u], _LINK_LABEL_LIMIT)} for u in top]
+    return [{k: v for k, v in link.items() if v} for link in links] or None
+
+
 def _digest_envelope(
     name: str,
     memory: list[MemoryParagraph],
@@ -132,6 +170,7 @@ def _digest_envelope(
         "title": _cut(f"{name} · {date_str}", _TITLE_LIMIT),
         "body": _cut_bytes("\n\n".join(paragraphs), _BODY_LIMIT),
         "source": _cut(name, _SOURCE_LIMIT),
+        "links": _digest_links(memory, cite_map),
         "priority": inbox.get("priority"),
         "level": inbox.get("level"),
     }
@@ -181,8 +220,7 @@ class InboxItemTarget(Target):
                 log.debug("[%s] Posted to inbox: %s", item.source, item.title[:80])
             except (InboxError, aiohttp.ClientError, TimeoutError) as exc:
                 log.error("Inbox post failed for %s: %s", item.id, exc)
-                if item.url:
-                    failed.add(item.url)
+                failed.add(item.url or item.id)
         return failed
 
 
