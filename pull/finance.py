@@ -322,7 +322,7 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
         title=task_name,
         source="finance",
         body=body,
-        meta={"fields": _report_fields(quotes)},
+        meta={"fields": _report_fields(quotes), "tags": [t for t, q in quotes.items() if q]},
     )
     return PullResult(new_items=[item], current_items=[])
 
@@ -438,7 +438,7 @@ async def _pull_monitor(
     if alerts:
         now_local = datetime.now().astimezone()
         body = _format_monitor(alerts, now_local)
-        meta: dict = {"fields": _monitor_fields(alerts)}
+        meta: dict = {"fields": _monitor_fields(alerts), "tags": list(_group_alerts(alerts))}
         if any(a.band_exit for a in alerts):
             meta["priority"] = 5  # leaving a price band is louder than a plain move
         new_items = [

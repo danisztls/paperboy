@@ -180,6 +180,7 @@ tasks:
       #     channel: news                #   url/token default to the global inbox block, then INBOX_URL / INBOX_TOKEN
       #     # priority: 2                # 1–5 (default 3); 1–2 arrive silently
       #     # level: warning             # info (default) / success / warning / error — picks the accent
+      #     # tags: [tech, daily]          # up to 9 words; the task's name and the item's own tags follow
 
   # Digest task: like RSS task but all passing entries from all feeds are collected
   # and posted as a single text message (splits into multiple if the 2000-char limit is hit).

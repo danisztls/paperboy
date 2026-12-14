@@ -390,6 +390,9 @@ class _PushInboxItem(BaseModel):
     token: str | None = None
     priority: int | None = Field(default=None, ge=1, le=5)
     level: Literal["info", "success", "warning", "error"] | None = None
+    tags: list[Annotated[str, Field(pattern=r"^\S{1,32}$")]] | None = Field(
+        default=None, max_length=9
+    )
 
 
 class _GlobalInbox(BaseModel):

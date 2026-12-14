@@ -65,6 +65,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "priority": 2,
             "level": "warning",
             "key": message_key("world-news", "1"),
+            "tags": ["world-news"],
         },
         {
             "title": "Second",
@@ -75,6 +76,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "priority": 2,
             "level": "warning",
             "key": message_key("world-news", "2"),
+            "tags": ["world-news"],
         },
     ]
     assert posts[0][1] == {"Authorization": "Bearer inb_test"}
@@ -266,3 +268,36 @@ async def test_a_digest_links_its_most_cited_sources(mock_http):
         {"url": "https://example.org/3", "label": "Three"},
     ]
     assert len(links) == 3
+
+
+async def test_tags_are_the_configured_ones_the_task_and_the_items_own(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
+    item = Item(id="1", title="x", source="s", meta={"tags": ["Vila Nova", "tech", "x" * 40]})
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(
+            PushContext(items=[item]), _cfg(tags=["tech", "daily"]), session
+        )
+        await InboxDigestTarget().push(
+            PushContext(items=[], memory=[MemoryParagraph(text="A.", citations=[])]),
+            _cfg(tags=["daily"]),
+            session,
+        )
+
+    item_env, digest_env = (p[0] for p in _posts(mock_http))
+    assert item_env["tags"] == ["tech", "daily", "world-news", "Vila-Nova", "x" * 32]
+    assert digest_env["tags"] == ["daily", "world-news"]
+
+
+def test_config_checks_inbox_tags():
+    def cfg(tags):
+        task = {
+            "name": "t",
+            "pull": [{"feed": {"url": "https://example.org/feed"}}],
+            "push": [{"inbox": {"channel": "news", "tags": tags}}],
+        }
+        return {"tasks": [task]}
+
+    assert validate_config(cfg(["tech", "daily"])) == []
+    assert validate_config(cfg(["two words"]))
+    assert validate_config(cfg(["x" * 33]))
+    assert validate_config(cfg([f"t{i}" for i in range(10)]))

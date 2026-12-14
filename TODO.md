@@ -35,5 +35,6 @@ Done: one push step for every task kind with a primary target (`tasks/delivery.p
 - [x] More `meta` via `Item.meta["fields"]`: listing price, fees, area, rooms and neighborhood; a ticker's price and weekly change (report) or its alerts (monitor). Monitor messages are titled by what fired.
 - [x] A digest's three most cited sources as its `links`.
 - [ ] Finance monitor `key` per ticker, so the latest alert for a ticker replaces the previous one, if a stream of alerts proves noisy. Needs one item per ticker; for now a monitor run is one message.
-- [ ] `tags` (task kind, feed name), only if the inbox UI filters by them. It shows them but doesn't filter yet.
+- [x] `tags`: the inbox block's `tags`, the task's name, then the item's own (finance tickers, a listing's neighborhood). The feed name stays in `source`.
+- [ ] Inbox side: filter a channel by tag (it shows them but doesn't filter yet).
 - [ ] Inbox side: an image field, if thumbnails (RSS, listing photos) turn out to be missed.

@@ -5,7 +5,8 @@
 
 Each item becomes one message with its link in `links`; a digest becomes one message
 with its most cited sources as `links`. An item's `meta` may carry `priority` and
-`level` (overriding the task's) and `fields` (shown as the message's `meta`).
+`level` (overriding the task's), `fields` (shown as the message's `meta`) and `tags`
+(after the task's configured tags and its name).
 The inbox's URL and token come from the task's `inbox` push block, then the global
 `inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables.
 """
@@ -33,6 +34,8 @@ _META_KEYS = 20
 _META_KEY_LIMIT = 64
 _LINKS = 3
 _LINK_LABEL_LIMIT = 100
+_TAGS = 10
+_TAG_LIMIT = 32
 _FAR_FUTURE = datetime.max.replace(tzinfo=UTC)
 # The inbox takes 60 messages a minute per token; one a second keeps a big batch under it.
 PACE_SECONDS = 1.0
@@ -100,6 +103,14 @@ def _item_meta(item: Item) -> dict | None:
     return meta or None
 
 
+def _tags(task: str, inbox: dict, extra=()) -> list[str] | None:
+    """The configured tags, then the task's name, then the item's own: one word each, 10 at most."""
+    words = (
+        "-".join(str(v).split())[:_TAG_LIMIT] for v in (*(inbox.get("tags") or []), task, *extra)
+    )
+    return list(dict.fromkeys(w for w in words if w))[:_TAGS] or None
+
+
 def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
     envelope: dict = {
         "title": _cut(item.title, _TITLE_LIMIT) or "Untitled",
@@ -116,6 +127,7 @@ def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
         "priority": item.meta.get("priority") or inbox.get("priority"),
         "level": item.meta.get("level") or inbox.get("level"),
         "key": message_key(task, item.id),
+        "tags": _tags(task, inbox, item.meta.get("tags") or ()),
         "meta": _item_meta(item),
     }
     return {k: v for k, v in envelope.items() if v is not None}
@@ -171,6 +183,7 @@ def _digest_envelope(
         "body": _cut_bytes("\n\n".join(paragraphs), _BODY_LIMIT),
         "source": _cut(name, _SOURCE_LIMIT),
         "links": _digest_links(memory, cite_map),
+        "tags": _tags(name, inbox),
         "priority": inbox.get("priority"),
         "level": inbox.get("level"),
     }
