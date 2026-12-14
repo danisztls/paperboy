@@ -17,6 +17,12 @@ Between-pull-and-push processing stages.
 - Item descriptions in the payload are cut to `CURATE_DESCRIPTION_MAX` (512) characters: pull keeps bodies whole for the targets, but the classifier only needs the gist.
 - Feed-level bypass: feeds with `curate.skip: true` are tagged in `tasks/feeds.py` via `item.meta["curate_skip"]` and skipped from the LLM payload (they always pass).
 
+## `releases.py` — releases task LLM steps
+
+- `triage(groups, handle, criteria=)` — one `complete_structured` call (`Triage`: per repo the urgent `line_ids` and a summary) over this run's new lines, numbered across repos. `DEFAULT_URGENT` criteria unless `releases.urgent` is a string. Ids not offered for that repo are dropped; a failed call flags nothing (fail toward the digest).
+- `summarize_digest(project, lines, handle, instructions=)` — one `complete` per repo: a Markdown summary of its pending lines, breaking changes first. `None` on failure (the task then lists the raw lines).
+- Both record to the collector as `summarize` calls (item id `<task>:triage` / `<task>:<project>`); both use the global summarize model.
+
 ## `filter_heuristic.py` — regex-based filters
 
 Pure functions used by `pull/feed.py` during feed parsing:

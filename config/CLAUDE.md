@@ -9,8 +9,8 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 ## `values.py` — primitives and raw-dict accessors
 
 - `Period` dataclass + `parse_period`, `parse_color`.
-- `task_kind` (returns explicit `kind:` key if present; otherwise infers from the `pull` list: `realestate`/`research`/`weather`/`finance` item → that kind, else feeds).
-- Accessors over raw config dicts: `get_feeds` (expands `youtube` sugar), `get_realestate_cfgs`, `get_discord_cfg`, `get_inbox_cfg`, `get_research_cfg`, `get_weather_cfg`, `get_finance_cfg`, `get_file_path`, `get_api_key_for_provider`.
+- `task_kind` (returns explicit `kind:` key if present; otherwise infers from the `pull` list: `realestate`/`research`/`weather`/`finance` item → that kind, a `release` item → `releases`, else feeds).
+- Accessors over raw config dicts: `get_feeds` (expands `youtube` sugar), `get_realestate_cfgs`, `get_discord_cfg`, `get_inbox_cfg`, `get_research_cfg`, `get_weather_cfg`, `get_finance_cfg`, `get_release_cfgs`, `get_file_path`, `get_api_key_for_provider`.
 - `is_youtube_feed_url` (URL-prefix test gating the `youtube:` scope).
 
 ## `schema.py` — Pydantic validation
@@ -18,6 +18,7 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 - `validate_config(config)` — validates the full config against `_Config`, returns a list of error strings.
 - `period` is a task-level key (`_Task.period`) **and** an optional per-feed override on `_PullFeedItem`/`_PullYouTubeItem` (same `_Period` grammar). `_Task._check_task` rejects per-feed `period:` on `kind: digest` tasks.
 - A finance monitor rule (`_PullFinanceMonitorRule`) needs at least one of `delta`, `day_delta`, `price`; both deltas must be positive.
+- Releases: `_PullReleaseItem` (`repo` as `owner/name`, `name`, `prereleases`, `tags` regex) and the task-level `_TaskReleases` block (`digest` period, `urgent` bool or criteria string, `instructions`). `_check_task` rejects mixing `release` with other pull types, a repeated repo, and a `releases` block without release items.
 - `fred` (global `_GlobalFred`, `api_key`): the FRED key for the finance `macro: [us]` report.
 - Inbox settings: the push block `_PushInboxItem` (`channel`, `url`, `token`, `priority`, `level`, up to 9 `tags`), the global `_GlobalInbox` (`url`, `token`, `ops_channel`), and a per-feed `_FeedInbox` on `_PullFeedItem`/`_PullYouTubeItem` (`priority`, `level`, up to 8 `tags`) that overrides the task's for that feed's items (digests ignore it). Tags are one word of up to 32 characters (`_InboxTags`).
 - Global LLM config is split into four top-level sections: `llm` (API keys only, under `llm.api_key`) and `curate` / `research` / `summarize` (each can carry its own `model` spec). Task/feed-level `curate.model` etc. override the matching global section. `summarize.languages` (preferred YouTube transcript languages, passed to vascod) resolves feed `summarize.languages` → task → global `summarize.languages`, independently of the `summarize` dict's `language`/`instructions` (which a feed dict replaces wholesale).

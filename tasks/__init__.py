@@ -14,6 +14,7 @@ from tasks.due import DEFAULT_PERIOD, due_feeds, is_due, task_is_due
 from tasks.feeds import process_feed_task, regenerate_feeds_state
 from tasks.finance import process_finance_task
 from tasks.realestate import process_realestate_task
+from tasks.releases import process_releases_task
 from tasks.research import process_research_task
 from tasks.weather import process_weather_task
 
@@ -22,6 +23,7 @@ PROCESSORS = {
     "realestate": process_realestate_task,
     "weather": process_weather_task,
     "finance": process_finance_task,
+    "releases": process_releases_task,
     # any other kind (feeds, digest) is handled by process_feed_task
 }
 
@@ -39,6 +41,7 @@ __all__ = [
     "process_feed_task",
     "process_finance_task",
     "process_realestate_task",
+    "process_releases_task",
     "process_research_task",
     "process_weather_task",
     "processor_for",

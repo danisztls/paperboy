@@ -1,0 +1,233 @@
+# SPDX-FileCopyrightText: 2026 Daniel de Souza
+# SPDX-License-Identifier: AGPL-3.0-only
+
+"""Releases task: GitHub API mocked with aioresponses, LLM faked, posts to a Discord webhook."""
+
+import json
+import re
+
+import aiohttp
+import pytest
+from yarl import URL
+
+from config import validate_config
+from process.releases import Triage, UrgentRepo
+from pull.release import changelog_lines
+from tasks import process_releases_task
+from tests.conftest import WEBHOOK_URL, FakeLLMAdapter, make_ctx
+
+REPO = "acme/widget"
+API = re.compile(r"^https://api\.github\.com/repos/acme/widget/releases.*$")
+NAME = "releases"
+
+
+def _rel(tag, body, *, pre=False, day=1):
+    return {
+        "tag_name": tag,
+        "name": tag,
+        "html_url": f"https://github.com/{REPO}/releases/tag/{tag}",
+        "published_at": f"2026-12-{day:02d}T00:00:00Z",
+        "prerelease": pre,
+        "draft": False,
+        "body": body,
+    }
+
+
+def _pr(n, text):
+    return f"* {text} by @dev in https://github.com/{REPO}/pull/{n}"
+
+
+BODY_1 = "## What's Changed\n" + "\n".join([_pr(1, "Add A"), _pr(2, "Fix B")])
+BODY_2 = (
+    "## What's Changed\n"
+    + "\n".join([_pr(1, "Add A"), _pr(2, "Fix B"), _pr(3, "Patch CVE-2026-1 in parser")])
+    + "\n\n## New Contributors\n* @x made their first contribution in "
+    + f"https://github.com/{REPO}/pull/3\n\n**Full Changelog**: https://github.com/{REPO}/compare/v1...v2"
+)
+
+
+def _cfg(**releases):
+    cfg = {
+        "name": NAME,
+        "pull": [{"release": {"repo": REPO, "name": "Widget"}}],
+        "push": [{"discord": {"webhook": WEBHOOK_URL, "wrap": False}}],
+    }
+    if releases:
+        cfg["releases"] = releases
+    return cfg
+
+
+def _posts(mock_http) -> list[str]:
+    return [
+        json.loads(c.kwargs["data"])["content"]
+        for c in mock_http.requests.get(("POST", URL(WEBHOOK_URL)), [])
+    ]
+
+
+def _state(task_state):
+    return {"tasks": {NAME: task_state}}
+
+
+def test_changelog_lines_keys_by_pr_and_drops_credits():
+    lines = changelog_lines(BODY_2)
+    assert lines == [
+        ("pr:1", "Add A in #1"),
+        ("pr:2", "Fix B in #2"),
+        ("pr:3", "Patch CVE-2026-1 in parser in #3"),
+    ]
+    assert changelog_lines("> [!WARNING]\n> Breaking: drop Python 3.9") == [
+        ("t:breaking drop python 3 9", "Breaking: drop Python 3.9")
+    ]
+
+
+async def test_first_look_records_without_posting(mock_http):
+    mock_http.get(API, payload=[_rel("v1", BODY_1)])
+    async with aiohttp.ClientSession() as session:
+        out = await process_releases_task(_cfg(), {}, make_ctx(session))
+    rs = out[NAME]["repos"][REPO]
+    assert rs["tags"] == ["v1"] and rs["keys"] == ["pr:1", "pr:2"] and rs["pending"] == []
+    assert out[NAME]["last_digest"]  # the digest clock starts now
+    assert _posts(mock_http) == []
+
+
+async def test_new_lines_wait_for_digest(mock_http):
+    prev = {
+        "last_digest": "2099-01-01T00:00:00+00:00",
+        "repos": {REPO: {"tags": ["v1"], "keys": ["pr:1", "pr:2"], "pending": []}},
+    }
+    mock_http.get(API, payload=[_rel("v2", BODY_2, day=2), _rel("v1", BODY_1)])
+    llm = FakeLLMAdapter()
+    llm.queue_structured(Triage(urgent=[]))
+    async with aiohttp.ClientSession() as session:
+        out = await process_releases_task(_cfg(), _state(prev), make_ctx(session, summarize=llm))
+    pending = out[NAME]["repos"][REPO]["pending"]
+    assert [p["tag"] for p in pending] == ["v2"]
+    assert pending[0]["lines"] == ["Patch CVE-2026-1 in parser in #3"]  # only the unseen line
+    assert "[0] Patch CVE-2026-1" in llm.structured_calls[0]["prompt"]
+    assert _posts(mock_http) == []
+
+
+async def test_urgent_line_posts_now_and_leaves_digest(mock_http):
+    prev = {
+        "last_digest": "2099-01-01T00:00:00+00:00",
+        "repos": {REPO: {"tags": ["v1"], "keys": ["pr:1", "pr:2"], "pending": []}},
+    }
+    mock_http.get(API, payload=[_rel("v2", BODY_2, day=2)])
+    mock_http.post(WEBHOOK_URL, status=204)
+    llm = FakeLLMAdapter()
+    llm.queue_structured(
+        Triage(urgent=[UrgentRepo(repo=REPO, line_ids=[0, 99], summary="Upgrade to v2: CVE.")])
+    )
+    async with aiohttp.ClientSession() as session:
+        out = await process_releases_task(_cfg(), _state(prev), make_ctx(session, summarize=llm))
+    (post,) = _posts(mock_http)
+    assert "## Widget v2\n" in post and "Upgrade to v2: CVE." in post
+    assert out[NAME]["repos"][REPO]["pending"][0]["lines"] == []
+
+
+async def test_failed_urgent_post_saves_nothing(mock_http):
+    prev = {
+        "last_digest": "2099-01-01T00:00:00+00:00",
+        "repos": {REPO: {"tags": ["v1"], "keys": ["pr:1", "pr:2"], "pending": []}},
+    }
+    mock_http.get(API, payload=[_rel("v2", BODY_2, day=2)])
+    mock_http.post(WEBHOOK_URL, status=500, repeat=True)
+    llm = FakeLLMAdapter()
+    llm.queue_structured(Triage(urgent=[UrgentRepo(repo=REPO, line_ids=[0], summary="CVE.")]))
+    async with aiohttp.ClientSession() as session:
+        out = await process_releases_task(_cfg(), _state(prev), make_ctx(session, summarize=llm))
+    assert out == {}
+
+
+async def test_digest_posts_pending_and_clears(mock_http):
+    prev = {
+        "last_digest": "2020-01-01T00:00:00+00:00",
+        "repos": {
+            REPO: {
+                "tags": ["v1", "v2"],
+                "keys": ["pr:1", "pr:2", "pr:3"],
+                "pending": [
+                    {
+                        "tag": "v2",
+                        "url": f"https://github.com/{REPO}/releases/tag/v2",
+                        "published": None,
+                        "prerelease": False,
+                        "lines": ["Fix B in #2"],
+                    }
+                ],
+            }
+        },
+    }
+    mock_http.get(API, payload=[_rel("v2", BODY_2, day=2)])
+    mock_http.post(WEBHOOK_URL, status=204)
+    llm = FakeLLMAdapter()
+    llm.queue_text("- Fixes B (#2)")
+    cfg = _cfg(digest="1w", urgent=False)
+    async with aiohttp.ClientSession() as session:
+        out = await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
+    (post,) = _posts(mock_http)
+    assert "### Widget · v2\n- Fixes B (#2)" in post
+    assert out[NAME]["repos"][REPO]["pending"] == []
+    assert out[NAME]["last_digest"] > "2020"
+
+
+async def test_digest_falls_back_to_raw_lines(mock_http):
+    prev = {
+        "last_digest": "2020-01-01T00:00:00+00:00",
+        "repos": {
+            REPO: {
+                "tags": ["v1"],
+                "keys": [],
+                "pending": [
+                    {"tag": "v1", "url": "", "published": None, "prerelease": False, "lines": ["X"]}
+                ],
+            }
+        },
+    }
+    mock_http.get(API, payload=[_rel("v1", BODY_1)])
+    mock_http.post(WEBHOOK_URL, status=204)
+    llm = FakeLLMAdapter()
+    llm.queue(None)
+    async with aiohttp.ClientSession() as session:
+        await process_releases_task(
+            _cfg(urgent=False), _state(prev), make_ctx(session, summarize=llm)
+        )
+    assert "### Widget · v1\n- X" in _posts(mock_http)[0]
+
+
+async def test_prereleases_off_by_default(mock_http):
+    prev = {
+        "last_digest": "2099-01-01T00:00:00+00:00",
+        "repos": {REPO: {"tags": ["v1"], "keys": [], "pending": []}},
+    }
+    mock_http.get(API, payload=[_rel("v2-beta", BODY_2, pre=True, day=2)])
+    async with aiohttp.ClientSession() as session:
+        out = await process_releases_task(_cfg(urgent=False), _state(prev), make_ctx(session))
+    assert out[NAME]["repos"][REPO]["pending"] == []
+
+
+async def test_github_down_saves_nothing(mock_http):
+    mock_http.get(API, status=503)
+    async with aiohttp.ClientSession() as session:
+        assert await process_releases_task(_cfg(), {}, make_ctx(session)) == {}
+
+
+@pytest.mark.parametrize(
+    ("task", "error"),
+    [
+        (
+            {"pull": [{"release": {"repo": "acme/widget"}}, {"feed": {"url": "https://x/f"}}]},
+            "cannot mix release",
+        ),
+        (
+            {"pull": [{"release": {"repo": "acme/widget"}}, {"release": {"repo": "acme/widget"}}]},
+            "duplicate release repo",
+        ),
+        ({"pull": [{"release": {"repo": "not a repo"}}]}, "pattern"),
+        ({"pull": [{"release": {"repo": "a/b", "tags": "("}}]}, "invalid regex"),
+    ],
+)
+def test_config_validation(task, error):
+    cfg = {"tasks": [{"name": "r", "push": [{"discord": {"webhook": "https://d/w"}}], **task}]}
+    errors = validate_config(cfg)
+    assert any(error in e for e in errors), json.dumps(errors)

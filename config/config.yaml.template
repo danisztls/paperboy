@@ -336,6 +336,29 @@ tasks:
   #         webhook: !secret discord_webhook_finance
   #         wrap: false
 
+  # Releases task: GitHub releases gathered into a periodic digest, urgent changes sent at once.
+  # Detected by pull containing release items. Each run (period) reads the repos' releases and
+  # keeps the changelog lines not reported before (cumulative notes repeat earlier lines; only
+  # new ones count). New lines are triaged by the summarize model: urgent ones post right away,
+  # the rest wait for the digest. A repo seen for the first time is only recorded, never posted.
+  # GitHub is read anonymously (60 requests an hour); set GITHUB_TOKEN to raise the limit.
+  # - name: releases
+  #   period: 6h               # how often to check for new releases
+  #   releases:                # optional
+  #     digest: 1w             # digest cadence (default 1w), the same grammar as period
+  #     urgent: true           # default true; false = digest only; a string replaces the criteria
+  #                            #   (default: security fixes, breaking changes, data loss, deadlines)
+  #     instructions: "..."    # optional; extra guidance for the digest summary
+  #   pull:
+  #     - release:
+  #         repo: owner/name
+  #         name: "Project"    # optional; display name (default: the repo's name)
+  #         prereleases: false # default false; true includes GitHub prereleases
+  #         tags: "^v\\d"      # optional regex; only tags matching it count
+  #   push:
+  #     - inbox:
+  #         channel: releases
+
   # Research task: an agentic loop that drives vasco's real search + fetch/extract (over vascod).
   # The LLM searches, reads promising pages, then synthesizes a cited answer — no provider
   # web_search. Detected by pull containing a research item. Posts the answer as plain text.

@@ -11,6 +11,7 @@ A personal notifier that posts to Discord webhooks on a cron schedule. Supported
 - **Real-estate** — structured listings from real-estate portals. vasco's `realestate` adapter fetches (HTTP-first, auto-escalating to Camoufox browser on bot-blocked sites) and parses the source portal (vivareal) into normalized listing dicts; paperboy maps those to `Item`s and applies its own policy (`min_area_per_room`, `max_items`, dedup).
 - **Research** — an agentic loop over vasco's real search + `fetch`/`extract` (via vascod): the LLM searches, reads promising pages, then synthesizes a cited plain-text answer. DeepSeek primary, Gemini fallback. No provider `web_search`.
 - **Weather** — fetches the daily forecast from Open-Meteo (no API key) and posts a `wttr.in`-style text report. `kind: smart` switches to a signal-only variant gated by σ-based anomaly thresholds against climate normals + past 7 days.
+- **Releases** — GitHub releases (`pull: - release: {repo}`, read from the REST API). Release notes are broken into changelog lines keyed by pull request, so cumulative notes report each change once. Each run keeps the new lines as pending and posts the ones an LLM triage flags as urgent right away; on the `releases.digest` cadence everything pending is summarized per repo into one message.
 - **Finance** — pulls quotes from yfinance (sync lib wrapped in `asyncio.to_thread`). Detected by `pull` containing a `finance` item with exactly one of three sub-keys: `report` (periodic snapshot), `monitor` (intraday alerts on deltas + price-band crossings) or `macro` (a country's policy rate, inflation and market expectations from open central-bank/statistics APIs, `pull/macro.py`; `br` from BCB and IBGE, `us` from FRED with the global `fred.api_key`). User writes yfinance symbols verbatim (no alias map).
 
 Each task can push to any combination of targets. Supported targets: `discord` (webhook), `inbox` (a notification inbox's publish API, see `push/CLAUDE.md`), `file` (local markdown or JSONL file — extension decides). A task needs `discord` or `inbox`; the first of those listed in its `push` block is the **primary** (its failures are retried next run), every other target is best effort and only receives what the primary delivered (`tasks/delivery.py`).
@@ -134,6 +135,17 @@ State is keyed by task name under a top-level `"tasks"` key. Meta keys live at t
         "NVDA": {"last_price": 955.20, "band_side": "above", "day_open": 940.10, "day_steps": 1}
       }
     },
+    "releases": {
+      "last_run": "<iso8601 utc>",
+      "last_digest": "<iso8601 utc>",
+      "repos": {
+        "owner/name": {
+          "tags": ["v1.2.0", "v1.3.0"],
+          "keys": ["pr:123", "t:bundles ublock origin 1 75 4"],
+          "pending": [{"tag": "v1.3.0", "url": "...", "published": "<iso8601 utc>", "prerelease": false, "lines": ["Fix B in #124"]}]
+        }
+      }
+    },
     "imoveis": {
       "last_run": "<iso8601 utc>",
       "realestate": {
@@ -149,6 +161,7 @@ State is keyed by task name under a top-level `"tasks"` key. Meta keys live at t
 - `coverage` — only on curated tasks (digest and non-digest alike; curation is identical, only presentation differs). `coverage.ledger` is a **topic-keyed** list: each entry is a topic the curator has covered, with `state` (latest factual state — the digest paragraph when a NEW topic is touched; continuing topics render the one-sentence `CoverageUpdate.update` delta instead, while the ledger keeps storing the full `state`), `frequency` (times covered, code-maintained), and `first_seen`/`last_seen`. Step 3 of curate emits one `CoverageUpdate` per passing topic (continue an existing `id` or start a new one); `feed_state.apply_coverage` upserts them, bumps `frequency`, evicts topics dormant past 21 days, and caps at 60. The whole active ledger is fed back as Step-2 dedup + escalating-trajectory context (the bar reads `frequency` directly, tiered — freq 8+ passes only reversals/resolutions/ruptures — with a daily cap: a topic already touched today is held to the freq 8+ bar). Topics dormant past 21 days leave the active ledger and fold into `coverage.rollups` — per-month buckets keeping the top 15 topics by frequency, last 6 months. Rollups are the long-horizon "cutoff-gap" backdrop: fed to the model as `## Background` (significance + resurfacing context only — never deduped against). Replaces the old prose `memory` log (v7 migration drops it).
 - `climate` — only on `kind: smart` weather tasks. Monthly cache (μ + σ for apparent max/min and daily-mean humidity over the current calendar month across the last `CLIMATE_NORMAL_YEARS` years). Refreshed on month rollover. Pre-σ caches (written before the σ rollout) are silently treated as stale (`apparent_max_std` absent) and force a single refetch.
 - `tickers` — only on finance `monitor` tasks. Per-ticker `last_price` is the baseline for the next tick's delta check; `band_side` (`"in" | "above" | "below"`) is present only when the rule sets a `price:` band and gates band-crossing dedup. `day_open` / `day_steps` are present only when the rule sets `day_delta`: the session's open the move is measured from, and the signed multiple of `day_delta` already alerted for that session (a high-water mark; a different `day_open` means a new session and starts from 0). First-ever run for a ticker only records the baseline — no alert fires until the next tick. Report-mode finance tasks store only `last_run`.
+- `repos` / `last_digest` — only on releases tasks. Per repo: `tags` already processed (last 200), `keys` of changelog lines already reported (`pr:<n>` or normalized text, last 5000), and `pending` — the releases since the last digest with only their unreported, non-urgent lines. A repo absent from state is seeded (tags and keys recorded, nothing pending). `last_digest` is the digest clock: the digest clears `pending` and advances it only once posted; urgent lines leave `pending` when posted.
 - `realestate` — only on real-estate tasks (named `scrapers` in v4/v5; renamed in v6). Keyed by source `url` → `{items, last_run}`. Each successful source pull replaces its own `items` (bounded by listings on the page) and stamps its own `last_run`. Task-level `last_run` is the latest among sources. The `__legacy__` bucket (from the v3→v4 migration) contributes URLs to every source's `seen` set for dedup but is never written to; preserved by `--clean` so it can shrink only as URLs cycle out of other sources' coverage.
 - Search tasks store only `last_run` directly under the task name key.
 - `load_state` returns the parsed JSON as-is; absent or `null` `last_run` always means "due now".

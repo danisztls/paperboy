@@ -371,6 +371,35 @@ class _PullFinanceItem(BaseModel):
         return self
 
 
+class _PullReleaseItem(BaseModel):
+    """A GitHub repo's releases, for a releases task."""
+
+    model_config = ConfigDict(extra="forbid")
+    repo: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
+    name: str | None = None
+    prereleases: bool = False
+    tags: str | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def _valid_tags(cls, v):
+        if v is not None:
+            try:
+                re.compile(v)
+            except re.error as exc:
+                raise ValueError(f"invalid regex {v!r}: {exc}")
+        return v
+
+
+class _TaskReleases(BaseModel):
+    """A releases task's digest cadence and urgent-alert criteria."""
+
+    model_config = ConfigDict(extra="forbid")
+    digest: _Period = None
+    urgent: bool | str = True
+    instructions: str | None = None
+
+
 class _PullItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     feed: _PullFeedItem | None = None
@@ -379,17 +408,18 @@ class _PullItem(BaseModel):
     realestate: _PullRealestateItem | None = None
     weather: _PullWeatherItem | None = None
     finance: _PullFinanceItem | None = None
+    release: _PullReleaseItem | None = None
 
     @model_validator(mode="after")
     def _exactly_one(self):
         present = [
             k
-            for k in ("feed", "youtube", "research", "realestate", "weather", "finance")
+            for k in ("feed", "youtube", "research", "realestate", "weather", "finance", "release")
             if k in self.model_fields_set
         ]
         if len(present) != 1:
             raise ValueError(
-                "each pull item must have exactly one key: 'feed', 'youtube', 'research', 'realestate', 'weather', or 'finance'"
+                "each pull item must have exactly one key: 'feed', 'youtube', 'research', 'realestate', 'weather', 'finance' or 'release'"
             )
         return self
 
@@ -497,6 +527,7 @@ class _Task(BaseModel):
     youtube: _YouTube | None = None
     curate: _TaskCurate | None = None
     summarize: bool | _Summarize | None = None
+    releases: _TaskReleases | None = None
 
     @model_validator(mode="after")
     def _check_task(self):
@@ -539,6 +570,13 @@ class _Task(BaseModel):
             raise ValueError("pull cannot mix finance with other pull types")
         if has_finance_pull and sum(1 for item in self.pull if item.finance is not None) > 1:
             raise ValueError("pull can have at most one finance item")
+        release_repos = [item.release.repo for item in self.pull if item.release is not None]
+        if release_repos and len(release_repos) != len(self.pull):
+            raise ValueError("pull cannot mix release with other pull types")
+        if len(set(release_repos)) != len(release_repos):
+            raise ValueError("pull has a duplicate release repo")
+        if self.releases is not None and not release_repos:
+            raise ValueError("releases settings need release pull items")
         return self
 
 

@@ -19,7 +19,7 @@ PERIOD_GRACE = timedelta(seconds=60)
 log = logging.getLogger(__name__)
 
 # Kinds whose state stores a single task-level last_run (vs per-feed last_run).
-_TASK_LEVEL_KINDS = ("research", "realestate", "weather", "finance")
+_TASK_LEVEL_KINDS = ("research", "realestate", "weather", "finance", "releases")
 
 
 def is_due(feed_state: dict, period: Period, now: datetime) -> bool:

@@ -74,6 +74,8 @@ def task_kind(task_cfg: dict) -> str:
         return "weather"
     if any("finance" in item for item in pull):
         return "finance"
+    if any("release" in item for item in pull):
+        return "releases"
     return "feeds"
 
 
@@ -131,6 +133,10 @@ def get_weather_cfg(task_cfg: dict) -> dict:
 
 def get_finance_cfg(task_cfg: dict) -> dict:
     return next((item["finance"] for item in task_cfg.get("pull", []) if "finance" in item), {})
+
+
+def get_release_cfgs(task_cfg: dict) -> list[dict]:
+    return [item["release"] for item in task_cfg.get("pull", []) if "release" in item]
 
 
 def get_file_path(task_cfg: dict) -> str | None:
