@@ -4,11 +4,12 @@
 """Inbox targets: post to a notification inbox's publish API (`POST <url>/<channel>`).
 
 Each item becomes one message with its link in `links`; a digest becomes one message.
-The inbox's URL and token come from the task's `inbox` push block, or from the
-INBOX_URL and INBOX_TOKEN environment variables.
+The inbox's URL and token come from the task's `inbox` push block, then the global
+`inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables.
 """
 
 import asyncio
+import hashlib
 import logging
 import os
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ _TITLE_LIMIT = 250
 _BODY_LIMIT = 32 * 1024
 _SOURCE_LIMIT = 100
 _URL_LIMIT = 2048
+_META_TEXT_LIMIT = 500
 _FAR_FUTURE = datetime.max.replace(tzinfo=UTC)
 # The inbox takes 60 messages a minute per token; one a second keeps a big batch under it.
 PACE_SECONDS = 1.0
@@ -34,17 +36,30 @@ class InboxError(Exception):
     pass
 
 
+def server(global_inbox: dict | None, inbox: dict | None = None) -> tuple[str, str]:
+    """(url, token): the task's inbox block, then the global one, then the environment."""
+    inbox, global_inbox = inbox or {}, global_inbox or {}
+    url = inbox.get("url") or global_inbox.get("url") or os.environ.get("INBOX_URL", "")
+    token = inbox.get("token") or global_inbox.get("token") or os.environ.get("INBOX_TOKEN", "")
+    return url.rstrip("/"), token
+
+
 def _endpoint(cfg: dict) -> tuple[str, str, str]:
-    """(url, token, channel) for a task's inbox block, falling back to the environment."""
+    """(url, token, channel) for a task's inbox block."""
     inbox = get_inbox_cfg(cfg)
-    url = inbox.get("url") or os.environ.get("INBOX_URL", "")
-    token = inbox.get("token") or os.environ.get("INBOX_TOKEN", "")
+    url, token = server(cfg.get("_global_inbox"), inbox)
     channel = inbox.get("channel", "")
     if not url or not token or not channel:
         raise InboxError(
-            "inbox push needs a channel, and a url and token (in config or INBOX_URL/INBOX_TOKEN)"
+            "inbox push needs a channel, and a url and token "
+            "(in the task, the global inbox block, or INBOX_URL/INBOX_TOKEN)"
         )
-    return url.rstrip("/"), token, channel
+    return url, token, channel
+
+
+def message_key(task: str, ident: str) -> str:
+    """A stable key per task and item: a re-post of the same item replaces the earlier message."""
+    return "pb-" + hashlib.sha256(f"{task}\n{ident}".encode()).hexdigest()[:40]
 
 
 def _cut_bytes(text: str, limit: int) -> str:
@@ -61,7 +76,13 @@ def _cut(text: str | None, limit: int) -> str | None:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _item_envelope(item: Item, priority: int | None) -> dict:
+def _item_meta(item: Item) -> dict | None:
+    if item.filter_reason and item.filter_pass is not False:
+        return {"why": item.filter_reason.strip()[:_META_TEXT_LIMIT]}
+    return None
+
+
+def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
     envelope: dict = {
         "title": _cut(item.title, _TITLE_LIMIT) or "Untitled",
         "body": _cut_bytes(item.body.strip(), _BODY_LIMIT)
@@ -74,7 +95,10 @@ def _item_envelope(item: Item, priority: int | None) -> dict:
         "time": item.published.astimezone(UTC).isoformat().replace("+00:00", "Z")
         if item.published
         else None,
-        "priority": priority,
+        "priority": inbox.get("priority"),
+        "level": inbox.get("level"),
+        "key": message_key(task, item.url or item.id),
+        "meta": _item_meta(item),
     }
     return {k: v for k, v in envelope.items() if v is not None}
 
@@ -98,7 +122,7 @@ def _digest_envelope(
     name: str,
     memory: list[MemoryParagraph],
     cite_map: dict[int, Citation] | None,
-    priority: int | None,
+    inbox: dict,
 ) -> dict | None:
     paragraphs = [_render_paragraph(p, cite_map) for p in memory if p.text.strip()]
     if not paragraphs:
@@ -108,14 +132,21 @@ def _digest_envelope(
         "title": _cut(f"{name} · {date_str}", _TITLE_LIMIT),
         "body": _cut_bytes("\n\n".join(paragraphs), _BODY_LIMIT),
         "source": _cut(name, _SOURCE_LIMIT),
-        "priority": priority,
+        "priority": inbox.get("priority"),
+        "level": inbox.get("level"),
     }
     return {k: v for k, v in envelope.items() if v is not None}
 
 
 async def post_to_inbox(session: aiohttp.ClientSession, cfg: dict, envelope: dict) -> str:
-    """POST one envelope, retrying once on 429. Returns the message id."""
-    url, token, channel = _endpoint(cfg)
+    """POST one envelope to a task's inbox channel. Returns the message id."""
+    return await post_envelope(session, *_endpoint(cfg), envelope)
+
+
+async def post_envelope(
+    session: aiohttp.ClientSession, url: str, token: str, channel: str, envelope: dict
+) -> str:
+    """POST one envelope to <url>/<channel>, retrying once on 429. Returns the message id."""
     headers = {"Authorization": f"Bearer {token}"}
     for attempt in range(2):
         async with session.post(f"{url}/{channel}", json=envelope, headers=headers) as resp:
@@ -139,13 +170,14 @@ class InboxItemTarget(Target):
     """Posts each item as one inbox message, oldest first. Failures are logged and returned."""
 
     async def push(self, ctx: PushContext, cfg: dict, session) -> set[str]:
-        priority = get_inbox_cfg(cfg).get("priority")
+        inbox = get_inbox_cfg(cfg)
+        task = cfg.get("name") or ""
         failed: set[str] = set()
         for i, item in enumerate(sorted(ctx.items, key=lambda e: e.published or _FAR_FUTURE)):
             if i:
                 await asyncio.sleep(PACE_SECONDS)
             try:
-                await post_to_inbox(session, cfg, _item_envelope(item, priority))
+                await post_to_inbox(session, cfg, _item_envelope(item, task, inbox))
                 log.debug("[%s] Posted to inbox: %s", item.source, item.title[:80])
             except (InboxError, aiohttp.ClientError, TimeoutError) as exc:
                 log.error("Inbox post failed for %s: %s", item.id, exc)
@@ -164,7 +196,7 @@ class InboxDigestTarget(Target):
             cfg.get("name") or "digest",
             ctx.memory,
             ctx.cite_map,
-            get_inbox_cfg(cfg).get("priority"),
+            get_inbox_cfg(cfg),
         )
         if envelope is None:
             return set()

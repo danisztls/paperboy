@@ -13,12 +13,16 @@ All use `_post_webhook` which retries once on 429.
 
 ## `inbox.py` — notification inbox targets
 
-Posts to the publish API of the inbox at `~/Dev/me/posix/inbox` (`POST <url>/<channel>`, bearer token; its `docs/publishing.md` is the contract). The push block is `inbox: {channel, url?, token?, priority?}`; `url` and `token` fall back to `INBOX_URL` / `INBOX_TOKEN`. Fields are cut to the inbox's limits (title 250 characters, body 32 KB) rather than refused.
+Posts to the publish API of the inbox at `~/Dev/me/posix/inbox` (`POST <url>/<channel>`, bearer token; its `docs/publishing.md` is the contract). The push block is `inbox: {channel, url?, token?, priority?, level?}`; `url` and `token` fall back to the global `inbox` block (which `tasks.delivery.deliver` passes in as `cfg["_global_inbox"]`), then `INBOX_URL` / `INBOX_TOKEN` (`server()`). `priority` and `level` are per task: a task is either alerts or reports, so it's set where the task is. Fields are cut to the inbox's limits (title 250 characters, body 32 KB, meta text 500) rather than refused.
 
-- `InboxItemTarget` — each item as one message, oldest first: title, body, source, the item's URL as its one link, `published` as `time`. A refused item is logged and returned as failed; the rest still post.
-- `InboxDigestTarget` — the memory digest as one message, titled `<task> · <date>`, paragraphs in Markdown with `### section` headings and citation links.
+- `InboxItemTarget` — each item as one message, oldest first: title, body, source, the item's URL as its one link, `published` as `time`, the task's `priority`/`level`, and a `key` = `message_key(task, url or id)`. The key makes a re-post replace the earlier message instead of duplicating it: feed and listing items key on their URL; weather and finance reports have the date as id, so a same-day rerun replaces that day's report; finance alerts (timestamp id) and research answers (`<task>:<timestamp>` id) never collide. A curated item carries its curate reason as `meta.why`. A refused item is logged and returned as failed; the rest still post.
+- `InboxDigestTarget` — the memory digest as one message, titled `<task> · <date>`, paragraphs in Markdown with `### section` headings and citation links. No key: a digest that failed is never half-delivered, and a rerun on the same day is a new digest.
 
 Both retry once on 429, and item posts are paced `PACE_SECONDS` (1 s) apart to stay under the inbox's 60 messages a minute per token. `InboxDigestTarget` raises when the digest is refused so it can be a task's primary target. Which target is primary, and what happens to the others, is decided in `tasks/delivery.py`, not here.
+
+## `ops.py` — the run's own errors
+
+`ErrorBuffer` is a logging handler `main._async_main` puts on the root logger for the task run (gather through `merge_task_results`, so task crashes count). `report_errors(session, config, buffer, run_label)` then posts every ERROR record as one `level: error` message, `paperboy: N errors · <run time>`, to the global `inbox.ops_channel` (first 50 lines, first line of each message). Nothing is sent without errors or an ops channel; a failure to report only warns.
 
 ## `file.py` — file-based targets
 

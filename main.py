@@ -29,6 +29,7 @@ from evals.capture import RunCapture
 from process._vasco import configure as configure_vasco
 from process.summarize import run_get_content, run_summarize
 from providers.llm import build_model_handle
+from push.ops import ErrorBuffer, report_errors
 from state import auto_clean, load_state, remove_unknown, save_state
 from state.migrate import CURRENT_VERSION, migrate, needs_migration
 from stats import humanize_minutes, print_stats
@@ -268,24 +269,32 @@ async def _async_main(args: argparse.Namespace) -> None:
             log.info("Done. State regenerated and saved to %s", state_path)
             return
 
-        coros = _collect_due_tasks(ctx, state, args.task, datetime.now(UTC))
-        results = await asyncio.gather(*coros, return_exceptions=True)
+        # Every ERROR logged while tasks run (task crashes included) goes to the ops channel.
+        errors = ErrorBuffer()
+        logging.getLogger().addHandler(errors)
+        try:
+            coros = _collect_due_tasks(ctx, state, args.task, datetime.now(UTC))
+            results = await asyncio.gather(*coros, return_exceptions=True)
 
-        evals_dir = state_path.parent / "evals"
-        written = collector.write_jsonl(evals_dir, run_local.strftime("%Y-%m-%dT%H-%M-%S"))
-        if written:
-            log.info("Wrote eval traces: %d file(s) under %s", len(written), evals_dir)
+            evals_dir = state_path.parent / "evals"
+            written = collector.write_jsonl(evals_dir, run_local.strftime("%Y-%m-%dT%H-%M-%S"))
+            if written:
+                log.info("Wrote eval traces: %d file(s) under %s", len(written), evals_dir)
 
-        if analysis:
-            if args.human:
-                collector.display()
-            else:
-                print(collector.to_json())
-            return
+            if analysis:
+                if args.human:
+                    collector.display()
+                else:
+                    print(collector.to_json())
+                return
 
-        merge_task_results(state, results)
+            merge_task_results(state, results)
+        finally:
+            logging.getLogger().removeHandler(errors)
+
         save_state(state_path, state)
         log.info("Done. State saved to %s", state_path)
+        await report_errors(session, config, errors, run_local.strftime("%Y-%m-%d %H:%M"))
 
 
 # --- One-shot CLI modes ---

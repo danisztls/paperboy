@@ -1,6 +1,11 @@
 discord:                    # optional — global defaults for Discord posting
   # color: "#5865F2"       # default embed color for RSS embeds
 
+inbox:                      # optional — defaults for every task's inbox target
+  # url: https://inbox.example.org        # else INBOX_URL
+  # token: !secret inbox_token            # else INBOX_TOKEN
+  # ops_channel: ops       # post this run's own errors (crashes, failed posts) here as one message
+
 feeds:                      # optional — global defaults for RSS feed fetching
   # max_age_days: 7        # skip feed entries older than this on every pull (default: 7)
 
@@ -172,9 +177,9 @@ tasks:
           # wrap: false        # optional — disable line wrapping at 120 chars (default: true)
       # - file: "~/notes/my-feeds.md"  # optional — also append new items to a local file (.md or .jsonl)
       # - inbox:                         # optional — post to the notification inbox (list it first to make it primary)
-      #     channel: news                #   url/token default to INBOX_URL / INBOX_TOKEN
-      #     token: !secret inbox_token
-      #     # priority: 2                # 1–2 arrive silently
+      #     channel: news                #   url/token default to the global inbox block, then INBOX_URL / INBOX_TOKEN
+      #     # priority: 2                # 1–5 (default 3); 1–2 arrive silently
+      #     # level: warning             # info (default) / success / warning / error — picks the accent
 
   # Digest task: like RSS task but all passing entries from all feeds are collected
   # and posted as a single text message (splits into multiple if the 2000-char limit is hit).

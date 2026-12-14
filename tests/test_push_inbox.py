@@ -11,7 +11,7 @@ from yarl import URL
 
 from config import validate_config
 from pipeline import Citation, Item, MemoryParagraph, PushContext
-from push.inbox import InboxDigestTarget, InboxItemTarget
+from push.inbox import InboxDigestTarget, InboxItemTarget, message_key
 from tests.conftest import WEBHOOK_URL
 
 INBOX = "https://inbox.example"
@@ -50,7 +50,9 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
         ),
     ]
     async with aiohttp.ClientSession() as session:
-        failed = await InboxItemTarget().push(PushContext(items=items), _cfg(priority=2), session)
+        failed = await InboxItemTarget().push(
+            PushContext(items=items), _cfg(priority=2, level="warning"), session
+        )
 
     assert failed == set()
     posts = _posts(mock_http)
@@ -61,6 +63,8 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "links": [{"url": "https://example.org/1"}],
             "time": "2026-12-13T04:00:00Z",
             "priority": 2,
+            "level": "warning",
+            "key": message_key("world-news", "https://example.org/1"),
         },
         {
             "title": "Second",
@@ -69,6 +73,8 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "links": [{"url": "https://example.org/2"}],
             "time": "2026-12-13T05:00:00Z",
             "priority": 2,
+            "level": "warning",
+            "key": message_key("world-news", "https://example.org/2"),
         },
     ]
     assert posts[0][1] == {"Authorization": "Bearer inb_test"}
@@ -109,6 +115,52 @@ async def test_a_refused_item_is_reported_and_the_rest_still_post(mock_http):
 
     assert failed == {"https://example.org/bad"}
     assert len(_posts(mock_http)) == 2
+
+
+def test_keys_are_stable_short_and_per_task():
+    key = message_key("world-news", "https://example.org/1")
+    assert key == message_key("world-news", "https://example.org/1")
+    assert key != message_key("other-task", "https://example.org/1")
+    assert len(key) <= 64
+
+
+async def test_a_curated_item_carries_its_reason_and_a_url_less_one_is_keyed_by_id(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
+    items = [
+        Item(
+            id="1",
+            title="Kept",
+            source="s",
+            url="https://example.org/1",
+            filter_pass=True,
+            filter_reason="Cats.",
+        ),
+        Item(id="2026-12-14", title="Report", source="s", body="Sunny."),
+    ]
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(PushContext(items=items), _cfg(), session)
+
+    kept, report = (p[0] for p in _posts(mock_http))
+    assert kept["meta"] == {"why": "Cats."}
+    assert "meta" not in report
+    assert report["key"] == message_key("world-news", "2026-12-14")
+
+
+async def test_the_global_inbox_block_comes_before_the_environment(mock_http, monkeypatch):
+    monkeypatch.setenv("INBOX_URL", "https://wrong.example")
+    monkeypatch.setenv("INBOX_TOKEN", "inb_env")
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
+    cfg = {
+        "name": "t",
+        "push": [{"inbox": {"channel": "news"}}],
+        "_global_inbox": {"url": INBOX, "token": "inb_global"},
+    }
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(
+            PushContext(items=[Item(id="1", title="x", source="s")]), cfg, session
+        )
+
+    assert _posts(mock_http)[0][1] == {"Authorization": "Bearer inb_global"}
 
 
 async def test_url_and_token_fall_back_to_the_environment(mock_http, monkeypatch):
@@ -156,7 +208,10 @@ def test_config_accepts_an_inbox_block_and_checks_it():
         ],
     }
     assert validate_config({"tasks": [task]}) == []
-    task["push"][1] = {"inbox": {"channel": "Bad Name", "priority": 9}}
-    errors = validate_config({"tasks": [task]})
-    assert any("channel" in e for e in errors)
+    assert validate_config({"inbox": {"ops_channel": "ops"}, "tasks": [task]}) == []
+    task["push"][1] = {"inbox": {"channel": "Bad Name", "priority": 9, "level": "loud"}}
+    errors = validate_config({"inbox": {"ops_channel": "Ops!"}, "tasks": [task]})
+    assert any("channel" in e and "push" in e for e in errors)
     assert any("priority" in e for e in errors)
+    assert any("level" in e for e in errors)
+    assert any("ops_channel" in e for e in errors)

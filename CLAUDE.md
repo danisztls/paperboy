@@ -45,7 +45,7 @@ After any implementation, run format then lint before finishing.
 
 Config is read from `$XDG_CONFIG_HOME/paperboy/config.yaml` (default `~/.config/paperboy/config.yaml`) and state is written to `$XDG_DATA_HOME/paperboy/state.json` (default `~/.local/share/paperboy/state.json`). Both paths can be overridden: pass `--config` and/or `--state`. Copy `config/config.yaml.template` and fill in webhook URLs and feed URLs.
 
-Logs are written to `<state_dir>/logs/<timestamp>.log` on every run.
+Logs are written to `<state_dir>/logs/<timestamp>.log` on every run. With `inbox.ops_channel` set, the ERROR lines of a run are also posted to the inbox as one message (`push/ops.py`).
 
 Eval traces (every LLM call's prompt, response, tokens, latency, optional reasoning) are written to `<state_dir>/evals/<task_name>/<run_iso>.jsonl` on every run — one record per LLM call. No rotation policy ships yet; clean up manually if disk pressure becomes an issue.
 

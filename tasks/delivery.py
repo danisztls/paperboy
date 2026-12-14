@@ -69,6 +69,8 @@ async def deliver(
     must not save state (a digest or text post the primary refused outright, or
     a task with no notifying target).
     """
+    # Targets only see the task cfg; the global inbox block rides along for url/token defaults.
+    task_cfg = {**task_cfg, "_global_inbox": ctx.config.get("inbox") or {}}
     targets = _configured(task_cfg)
     if not targets or targets[0] == "file":
         log.error("[%s] No discord or inbox target to post to", name)

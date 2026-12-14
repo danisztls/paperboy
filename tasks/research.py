@@ -47,7 +47,7 @@ async def process_research_task(task_cfg: dict, state: dict, ctx: RunContext) ->
             if ctx.analysis:
                 ctx.record_push(0)
             return {}
-        items = [Item(id=f"{name}:research_result", title=name, source=name, body=text)]
+        items = [Item(id=f"{name}:{utc_now_iso()}", title=name, source=name, body=text)]
 
         if ctx.analysis:
             ctx.record_push(len(items))

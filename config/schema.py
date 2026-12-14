@@ -377,14 +377,28 @@ class _PushDiscordItem(BaseModel):
     wrap: bool = True
 
 
+_INBOX_CHANNEL = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+
+
 class _PushInboxItem(BaseModel):
-    """A notification inbox's publish API. url and token fall back to INBOX_URL / INBOX_TOKEN."""
+    """A notification inbox's publish API. url and token fall back to the global
+    `inbox` block, then INBOX_URL / INBOX_TOKEN."""
 
     model_config = ConfigDict(extra="forbid")
-    channel: str = Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,63}$")
+    channel: str = Field(pattern=_INBOX_CHANNEL)
     url: str | None = None
     token: str | None = None
     priority: int | None = Field(default=None, ge=1, le=5)
+    level: Literal["info", "success", "warning", "error"] | None = None
+
+
+class _GlobalInbox(BaseModel):
+    """Defaults for every task's inbox target, and the channel paperboy reports its own errors to."""
+
+    model_config = ConfigDict(extra="forbid")
+    url: str | None = None
+    token: str | None = None
+    ops_channel: str | None = Field(default=None, pattern=_INBOX_CHANNEL)
 
 
 class _PushItem(BaseModel):
@@ -495,6 +509,7 @@ class _Task(BaseModel):
 class _Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     discord: _GlobalDiscord | None = None
+    inbox: _GlobalInbox | None = None
     feeds: _Feeds | None = None
     llm: _GlobalLLM | None = None
     curate: _GlobalCurate | None = None
