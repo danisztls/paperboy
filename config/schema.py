@@ -274,7 +274,26 @@ def _tags_up_to(most: int):
     return Annotated[list[_TagWord] | dict[_TagGroup, list[_TagWord]] | None, AfterValidator(check)]
 
 
-_InboxLevel = Literal["info", "success", "warning", "error"] | None
+_InboxTone = Literal["info", "success", "warning", "error"]
+
+
+class _InboxLevelSpec(BaseModel):
+    """An inbox level of the task's own: the word shown, the tone that colors it, a Lucide icon."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=24)
+    tone: _InboxTone | None = None
+    icon: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,64}$")
+
+    @model_validator(mode="after")
+    def _named(self):
+        if self.name is None and self.tone is None:
+            raise ValueError("an inbox level needs a name or a tone")
+        return self
+
+
+# The inbox's level: a word (a tone's name takes that tone), or a name, tone and icon.
+_InboxLevel = Annotated[str, Field(min_length=1, max_length=24)] | _InboxLevelSpec | None
 
 
 class _FeedInbox(BaseModel):

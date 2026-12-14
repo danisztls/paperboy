@@ -199,7 +199,7 @@ tasks:
       # - inbox:                         # optional — post to the notification inbox (list it first to make it primary)
       #     channel: news                #   url/token default to the global inbox block, then INBOX_URL / INBOX_TOKEN
       #     # priority: 2                # 1–5 (default 3); 1–2 arrive silently
-      #     # level: warning             # info (default) / success / warning / error — picks the accent
+      #     # level: warning             # optional: a word (info / success / warning / error take that tone), or {name, tone, icon} with any Lucide icon
       #     # tags: {topic: [tech]}        # up to 9 words, by inbox tag group ({group: [words]}; a plain list
       #     #                            #   is no group); the task's name (group `task`) and the item's own tags follow
 

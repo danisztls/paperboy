@@ -290,7 +290,7 @@ def test_config_accepts_an_inbox_block_and_checks_it():
     }
     assert validate_config({"tasks": [task]}) == []
     assert validate_config({"inbox": {"ops_channel": "ops"}, "tasks": [task]}) == []
-    task["push"][1] = {"inbox": {"channel": "Bad Name", "priority": 9, "level": "loud"}}
+    task["push"][1] = {"inbox": {"channel": "Bad Name", "priority": 9, "level": {"tone": "loud"}}}
     errors = validate_config({"inbox": {"ops_channel": "Ops!"}, "tasks": [task]})
     assert any("channel" in e and "push" in e for e in errors)
     assert any("priority" in e for e in errors)
