@@ -40,7 +40,7 @@ Done: one push step for every task kind with a primary target (`tasks/delivery.p
 - [x] Research answers carry their three most cited sources as `links`.
 - [x] Per-feed `inbox:` block (`priority`, `level`, `tags`) overriding the task's for that feed's items.
 - [ ] Inbox side: filter a channel by tag (it shows them but doesn't filter yet).
-- [ ] Inbox side: an image field, if thumbnails (RSS, listing photos) turn out to be missed.
+- [x] Images: up to 4 per item by address (video thumbnails, feed images, listing photos); the inbox keeps its own copy. `ignore.image` still suppresses them, and past the image allowance a message goes without them.
 
 ### Possibilities
 

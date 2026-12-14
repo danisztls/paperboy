@@ -334,3 +334,33 @@ def test_research_links_are_its_most_cited_sources():
         {"url": "https://b.example/y", "label": "b.example"},
         {"url": "https://a.example/x", "label": "a.example"},
     ]
+
+
+async def test_an_item_sends_up_to_four_images_with_its_title_as_alt(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
+    photos = [f"https://img.example/{i}.jpg" for i in range(6)]
+    items = [
+        Item(id="1", title="Flat", source="s", image=photos[0], images=photos + ["/rel.jpg"]),
+        Item(id="2", title="Video", source="s", image="https://img.example/v.jpg"),
+        Item(id="3", title="Hidden", source="s", image=photos[0], meta={"skip_image": True}),
+    ]
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(PushContext(items=items), _cfg(), session)
+
+    flat, video, hidden = (p[0] for p in _posts(mock_http))
+    assert flat["images"] == [{"url": u, "alt": "Flat"} for u in photos[:4]]
+    assert video["images"] == [{"url": "https://img.example/v.jpg", "alt": "Video"}]
+    assert "images" not in hidden
+
+
+async def test_past_the_image_allowance_the_message_goes_without_images(mock_http, caplog):
+    mock_http.post(CHANNEL_URL, status=429, payload={"error": "200 MB of images a day"})
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a", "warnings": ["w"]})
+    item = Item(id="1", title="x", source="s", image="https://img.example/1.jpg")
+    async with aiohttp.ClientSession() as session:
+        failed = await InboxItemTarget().push(PushContext(items=[item]), _cfg(), session)
+
+    assert failed == set()
+    first, second = (p[0] for p in _posts(mock_http))
+    assert "images" in first and "images" not in second
+    assert "posting without them" in caplog.text

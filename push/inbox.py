@@ -5,7 +5,7 @@
 
 Each item becomes one message with its link in `links`; a digest becomes one message
 with its most cited sources as `links`. An item's `meta` may carry `priority` and
-`level` (overriding the task's), `fields` (shown as the message's `meta`) and `tags`
+`level` (overriding the task's), `skip_image` (no `images`), `fields` (shown as the message's `meta`) and `tags`
 (after the task's configured tags and its name).
 The inbox's URL and token come from the task's `inbox` push block, then the global
 `inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables.
@@ -35,6 +35,8 @@ _META_KEY_LIMIT = 64
 _LINKS = 3
 _LINK_LABEL_LIMIT = 100
 _TAGS = 10
+_IMAGES = 4
+_ALT_LIMIT = 500
 _TAG_LIMIT = 32
 _FAR_FUTURE = datetime.max.replace(tzinfo=UTC)
 # The inbox takes 60 messages a minute per token; one a second keeps a big batch under it.
@@ -118,6 +120,24 @@ def _item_links(item: Item) -> list[dict] | None:
     return out[:_LINKS] or None
 
 
+def _item_images(item: Item) -> list[dict] | None:
+    """Up to 4 images by address (the inbox fetches and keeps its own copy), alt = the title.
+
+    None when the feed ignores images (`meta["skip_image"]`, from `ignore.image`).
+    """
+    if item.meta.get("skip_image"):
+        return None
+    urls = item.images or ([item.image] if item.image else [])
+    urls = [
+        u
+        for u in dict.fromkeys(urls)
+        if u.startswith(("http://", "https://")) and len(u) <= _URL_LIMIT
+    ]
+    alt = _cut(item.title, _ALT_LIMIT)
+    images = [{"url": u, "alt": alt} if alt else {"url": u} for u in urls[:_IMAGES]]
+    return images or None
+
+
 def _tags(task: str, inbox: dict, extra=()) -> list[str] | None:
     """The configured tags, then the task's name, then the item's own: one word each, 10 at most."""
     words = (
@@ -134,6 +154,7 @@ def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
         else None,
         "source": _cut(item.source, _SOURCE_LIMIT),
         "links": _item_links(item),
+        "images": _item_images(item),
         "time": item.published.astimezone(UTC).isoformat().replace("+00:00", "Z")
         if item.published
         else None,
@@ -208,27 +229,58 @@ async def post_to_inbox(session: aiohttp.ClientSession, cfg: dict, envelope: dic
     return await post_envelope(session, *_endpoint(cfg), envelope)
 
 
+class _ImagesRefused(InboxError):
+    pass
+
+
 async def post_envelope(
     session: aiohttp.ClientSession, url: str, token: str, channel: str, envelope: dict
 ) -> str:
-    """POST one envelope to <url>/<channel>, retrying once on 429. Returns the message id."""
+    """POST one envelope to <url>/<channel>. Returns the message id.
+
+    Images never hold a message back: past the inbox's image allowance the message
+    is sent again without them.
+    """
+    try:
+        return await _post(session, url, token, channel, envelope)
+    except _ImagesRefused as exc:
+        log.warning("Inbox refused images (%s); posting without them", exc)
+        bare = {k: v for k, v in envelope.items() if k != "images"}
+        return await _post(session, url, token, channel, bare)
+
+
+async def _post(
+    session: aiohttp.ClientSession, url: str, token: str, channel: str, envelope: dict
+) -> str:
+    """One POST, retrying once on the per-minute rate limit."""
     headers = {"Authorization": f"Bearer {token}"}
     for attempt in range(2):
         async with session.post(f"{url}/{channel}", json=envelope, headers=headers) as resp:
+            images_full = resp.status == 507 or (
+                resp.status == 429 and "Retry-After" not in resp.headers
+            )
+            if images_full and envelope.get("images"):
+                raise _ImagesRefused(await _reason(resp))
             if resp.status == 429 and attempt == 0:
                 retry_after = min(float(resp.headers.get("Retry-After", "5")), 60.0)
                 log.warning("Inbox rate limited, retrying after %.1f s", retry_after)
                 await asyncio.sleep(retry_after)
                 continue
             if resp.status != 200:
-                try:
-                    data = await resp.json(content_type=None)
-                    reason = "; ".join([data.get("error", ""), *data.get("problems", [])])
-                except Exception:
-                    reason = (await resp.text())[:200]
-                raise InboxError(f"inbox answered {resp.status}: {reason}")
-            return (await resp.json(content_type=None)).get("id", "")
+                raise InboxError(f"inbox answered {resp.status}: {await _reason(resp)}")
+            data = await resp.json(content_type=None)
+            for warning in data.get("warnings") or []:
+                log.warning("Inbox: %s", warning)
+            return data.get("id", "")
     raise InboxError("inbox still rate limited after a retry")
+
+
+async def _reason(resp: aiohttp.ClientResponse) -> str:
+    try:
+        data = await resp.json(content_type=None)
+        return "; ".join([data.get("error", ""), *data.get("problems", [])])
+    except Exception:
+        return (await resp.text())[:200]
 
 
 class InboxItemTarget(Target):
