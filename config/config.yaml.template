@@ -287,9 +287,12 @@ tasks:
   #         wrap: false
   #
   # 2. monitor: intraday alerts. Fires on either:
-  #    - `delta`: fractional move since the previous cron tick (0.05 = 5%)
+  #    - `delta`: fractional move since the previous cron tick (0.05 = 5%) — a sudden jump
+  #    - `day_delta`: fractional move since the session's open — a slow drift that no
+  #      single tick shows. Alerts once per multiple reached (1×, 2×, …) or on a turn
+  #      past the open, so a move that holds doesn't alert every tick.
   #    - `price: [low, high]`: when the price crosses out of (or back into) the band
-  #    Silent on zero-alert ticks (no Discord post). State per ticker is stored under
+  #    A rule needs at least one of the three. Silent on zero-alert ticks (no Discord post). State per ticker is stored under
   #    tasks.<name>.tickers and used as the delta/crossing baseline.
   #    Each rule is gated by exchange hours (DST-aware via stdlib zoneinfo) — closed-
   #    market tickers are skipped entirely. Exchange is inferred from the symbol
@@ -303,7 +306,7 @@ tasks:
   #         monitor:
   #           - {ticker: "EURUSD=X", delta: 0.005}                     # inferred fx
   #           - {ticker: AAPL, delta: 0.05}                            # inferred us_equity
-  #           - {ticker: NVDA, delta: 0.05, price: [800, 950]}
+  #           - {ticker: NVDA, delta: 0.05, day_delta: 0.04, price: [800, 950]}
   #           - {ticker: MSFT, delta: 0.05, price: [400, 460]}
   #           - {ticker: "BTC-USD", delta: 0.02}                       # inferred crypto
   #           - {ticker: "ITSA4.SA", delta: 0.05}                      # inferred b3

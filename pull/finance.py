@@ -27,14 +27,16 @@ class Quote:
     year_low: float | None
     year_high: float | None
     unit: str = "$"  # price prefix from yfinance's currency: "R$ ", "€", "" for an index
+    day_open: float | None = None  # the session's opening price (monitor mode)
 
 
 @dataclass
 class MonitorRule:
     ticker: str
-    delta: float
+    delta: float | None  # move since the previous tick
     price_band: tuple[float, float] | None
     exchange: Exchange  # inferred from ticker suffix or explicit override
+    day_delta: float | None = None  # move since the session's open
 
 
 @dataclass
@@ -97,6 +99,14 @@ def _fetch_quote_with_history(ticker: str) -> Quote | None:
         return None
 
 
+def _day_open(info) -> float | None:
+    try:
+        value = info.open
+    except Exception:  # the open is only for `day_delta`: its absence keeps the quote
+        return None
+    return float(value) if value else None
+
+
 def _fetch_quote_fast(ticker: str) -> Quote | None:
     """Last price only (no history) — for monitor mode where delta uses state baseline."""
     try:
@@ -115,6 +125,7 @@ def _fetch_quote_fast(ticker: str) -> Quote | None:
             year_low=None,
             year_high=None,
             unit=_unit(t),  # filled by fast_info's own fetch
+            day_open=_day_open(info),
         )
     except Exception as exc:
         log.error("[finance] yfinance fast_info failed for %s: %s", ticker, exc)
@@ -203,9 +214,9 @@ def _group_alerts(alerts: list[Alert]) -> dict[str, list[Alert]]:
 
 
 def _monitor_title(alerts: list[Alert]) -> str:
-    """One line naming what fired, e.g. `NVDA ↓ 5.4% · AAPL $215.00 (band low)`."""
+    """One line naming what fired, e.g. `NVDA ↓ 5.4% · AAPL $215.00 (band low) · ERII ↑ 5.1% today`."""
     return " · ".join(
-        f"{ticker} {' | '.join(a.value for a in group)}"
+        f"{ticker} {' | '.join(a.value + (' today' if a.label == 'today' else '') for a in group)}"
         for ticker, group in _group_alerts(alerts).items()
     )
 
@@ -368,9 +379,10 @@ async def _pull_monitor(
     rules = [
         MonitorRule(
             ticker=r["ticker"],
-            delta=float(r["delta"]),
+            delta=float(r["delta"]) if r.get("delta") is not None else None,
             price_band=tuple(r["price"]) if r.get("price") else None,
             exchange=r.get("exchange") or _infer_exchange(r["ticker"]),
+            day_delta=float(r["day_delta"]) if r.get("day_delta") is not None else None,
         )
         for r in rules_cfg
     ]
@@ -418,7 +430,7 @@ async def _pull_monitor(
         prev_band_side = prev.get("band_side")
 
         # Delta alert vs previous tick's price
-        if last_price is not None and last_price > 0:
+        if rule.delta is not None and last_price is not None and last_price > 0:
             pct = (q.price - last_price) / last_price
             if abs(pct) >= rule.delta:
                 arrow = "↑" if pct > 0 else "↓"
@@ -432,8 +444,29 @@ async def _pull_monitor(
                     )
                 )
 
-        # Band crossing
+        # Day alert vs the session's open: once per whole multiple of `day_delta` the move
+        # reaches (1×, 2×, …, either way), so a move that holds alerts once, not every tick.
         entry: dict = {"last_price": q.price}
+        if rule.day_delta and q.day_open:
+            pct = (q.price - q.day_open) / q.day_open
+            steps = int(round(pct / rule.day_delta, 9))  # toward zero: 1.9× → 1; 0.999…× → 1
+            seen = prev.get("day_steps", 0) if prev.get("day_open") == q.day_open else 0
+            if steps and (steps * seen < 0 or abs(steps) > abs(seen)):
+                arrow = "↑" if pct > 0 else "↓"
+                alerts.append(
+                    Alert(
+                        ticker=rule.ticker,
+                        current_price=q.price,
+                        label="today",
+                        value=f"{arrow} {abs(pct) * 100:.1f}%",
+                        unit=q.unit,
+                    )
+                )
+                seen = steps  # a high-water mark: easing back never re-arms it, turning does
+            entry["day_open"] = q.day_open
+            entry["day_steps"] = seen
+
+        # Band crossing
         if rule.price_band is not None:
             low, high = rule.price_band
             new_side = _band_side(q.price, low, high)

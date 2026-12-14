@@ -340,9 +340,16 @@ class _PullFinanceReport(BaseModel):
 class _PullFinanceMonitorRule(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ticker: str
-    delta: float
+    delta: float | None = Field(default=None, gt=0)  # move since the previous tick
+    day_delta: float | None = Field(default=None, gt=0)  # move since the session's open
     price: tuple[float, float] | None = None
     exchange: Literal["us_equity", "b3", "fx", "crypto"] | None = None
+
+    @model_validator(mode="after")
+    def _something_to_watch(self):
+        if self.delta is None and self.day_delta is None and self.price is None:
+            raise ValueError("a monitor rule needs at least one of delta, day_delta, price")
+        return self
 
 
 class _PullFinanceItem(BaseModel):

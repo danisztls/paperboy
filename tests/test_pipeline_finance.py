@@ -21,7 +21,7 @@ from tasks import process_finance_task
 from tests.conftest import WEBHOOK_URL, make_ctx
 
 
-def _quote(ticker, price, *, week_ago=None, low=None, high=None, unit="$"):
+def _quote(ticker, price, *, week_ago=None, low=None, high=None, unit="$", day_open=None):
     return Quote(
         ticker=ticker,
         price=price,
@@ -29,6 +29,7 @@ def _quote(ticker, price, *, week_ago=None, low=None, high=None, unit="$"):
         year_low=low,
         year_high=high,
         unit=unit,
+        day_open=day_open,
     )
 
 
@@ -619,3 +620,50 @@ async def test_a_failed_request_never_logs_the_key(caplog):
         await macro._get_json(Boom(), "https://x/?api_key=k-123", "FRED X", secret="k-123") is None
     )
     assert "k-123" not in caplog.text and "api_key=***" in caplog.text
+
+
+async def test_day_delta_alerts_once_per_step_from_the_sessions_open(
+    monkeypatch, mock_http, market_open
+):
+    """Open 10.00, step 5%: 10.50 alerts; holding or easing back doesn't; 11.00 (2×)
+    does; a turn below the open does; a new session (another open) starts over."""
+    cfg = _monitor_cfg(rules=[{"ticker": "ERII", "day_delta": 0.05}])
+    mock_http.post(WEBHOOK_URL, status=204, repeat=True)
+    state: dict = {"tasks": {}}
+    posted: list[str] = []
+
+    async def tick(price, day_open=10.0):
+        _patch_fast(monkeypatch, {"ERII": _quote("ERII", price, day_open=day_open)})
+        before = len(mock_http.requests.get(("POST", URL(WEBHOOK_URL)), []))
+        async with aiohttp.ClientSession() as session:
+            result = await process_finance_task(cfg, state, make_ctx(session))
+        state["tasks"].update(result)
+        calls = mock_http.requests.get(("POST", URL(WEBHOOK_URL)), [])
+        posted.append(
+            json.loads(calls[-1].kwargs["data"])["content"] if len(calls) > before else ""
+        )
+
+    from yarl import URL
+
+    for price in (10.40, 10.50, 10.60, 10.20, 11.00, 9.50):
+        await tick(price)
+    await tick(10.60, day_open=10.10)  # next session: 4.95% from its open, under one step
+    await tick(10.70, day_open=10.10)
+
+    alerted = [bool(p) for p in posted]
+    assert alerted == [False, True, False, False, True, True, False, True]
+    assert "## ERII ↑ 5.0% today" in posted[1] and "**today**: ↑ 5.0%" in posted[1]
+    assert "↑ 10.0% today" in posted[4] and "↓ 5.0% today" in posted[5]
+    assert state["tasks"]["test-finance-monitor"]["tickers"]["ERII"]["day_steps"] == 1
+
+
+def test_config_needs_something_to_watch_in_a_monitor_rule():
+    from config import validate_config
+
+    def cfg(rule):
+        return {"tasks": [_monitor_cfg(rules=[rule])]}
+
+    assert validate_config(cfg({"ticker": "ERII", "day_delta": 0.05})) == []
+    assert validate_config(cfg({"ticker": "ERII", "price": [6.5, 8.0]})) == []
+    assert validate_config(cfg({"ticker": "ERII"}))
+    assert validate_config(cfg({"ticker": "ERII", "day_delta": 0}))
