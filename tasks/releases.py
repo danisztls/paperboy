@@ -121,7 +121,7 @@ async def _urgent_items(
                 meta={
                     "heading": True,
                     "priority": URGENT_PRIORITY,
-                    "level": "warning",
+                    "level": {"name": "urgent", "tone": "warning", "icon": "package"},
                     "tags": _tags(cfg),
                 },
             )

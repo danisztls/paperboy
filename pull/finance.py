@@ -47,6 +47,7 @@ class Alert:
     value: str  # e.g. "↓ 5.4%", "$215.00 (band low)" — rendered as the value
     band_exit: bool = False  # left the price band (not "back in band")
     unit: str = "$"
+    rising: bool | None = None  # which way the price went, for the message's level icon
 
 
 # Currency → price prefix. Other currencies print their code; an index prints a bare number.
@@ -211,6 +212,19 @@ def _group_alerts(alerts: list[Alert]) -> dict[str, list[Alert]]:
     for a in alerts:
         by_ticker.setdefault(a.ticker, []).append(a)
     return by_ticker
+
+
+def _monitor_level(alerts: list[Alert]) -> dict:
+    """The inbox level of a monitor message: `out of band` (warning tone) when a ticker left its price
+    band, `back in band` when a ticker only came back into one, else `move`. The icon shows which way
+    the prices went: up, down, or both."""
+    ways = {a.rising for a in alerts if a.rising is not None}
+    icon = "arrow-up-down" if len(ways) != 1 else "trending-up" if True in ways else "trending-down"
+    if any(a.band_exit for a in alerts):
+        return {"name": "out of band", "tone": "warning", "icon": icon}
+    if all(a.label == "crossed" for a in alerts):
+        return {"name": "back in band", "icon": icon}
+    return {"name": "move", "icon": icon}
 
 
 def _monitor_title(alerts: list[Alert]) -> str:
@@ -441,6 +455,7 @@ async def _pull_monitor(
                         label=_fmt_elapsed(elapsed_min),
                         value=f"{arrow} {abs(pct) * 100:.1f}%",
                         unit=q.unit,
+                        rising=pct > 0,
                     )
                 )
 
@@ -460,6 +475,7 @@ async def _pull_monitor(
                         label="today",
                         value=f"{arrow} {abs(pct) * 100:.1f}%",
                         unit=q.unit,
+                        rising=pct > 0,
                     )
                 )
                 seen = steps  # a high-water mark: easing back never re-arms it, turning does
@@ -486,6 +502,9 @@ async def _pull_monitor(
                         value=value,
                         band_exit=new_side != "in",
                         unit=q.unit,
+                        # Out above or back in from below went up; the rest went down.
+                        rising=new_side == "above"
+                        or (new_side == "in" and prev_band_side == "below"),
                     )
                 )
             entry["band_side"] = new_side
@@ -494,7 +513,11 @@ async def _pull_monitor(
 
     new_items: list[Item] = []
     if alerts:
-        meta: dict = {"heading": True, "tags": {"ticker": list(_group_alerts(alerts))}}
+        meta: dict = {
+            "heading": True,
+            "tags": {"ticker": list(_group_alerts(alerts))},
+            "level": _monitor_level(alerts),
+        }
         if any(a.band_exit for a in alerts):
             meta["priority"] = 5  # leaving a price band is louder than a plain move
         new_items = [

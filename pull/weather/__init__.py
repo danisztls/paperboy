@@ -90,7 +90,10 @@ class WeatherSource(Source):
                 body, anomalous = format_smart_report(data, cfg, cfg.get("_climate_normals"))
                 if anomalous:
                     # An unusual day ahead: worth a heads-up, unlike the routine report.
-                    meta = {"level": "warning", "priority": 3}
+                    meta = {
+                        "level": {"name": "unusual", "tone": "warning", "icon": "cloud-alert"},
+                        "priority": 3,
+                    }
             else:
                 body = format_message(data, cfg)
         except Exception as exc:

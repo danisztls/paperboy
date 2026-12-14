@@ -392,9 +392,36 @@ async def test_monitor_inbox_message_names_the_alerts_and_a_band_exit_is_louder(
     envelope = mock_http.requests[("POST", URL(channel))][0].kwargs["json"]
     assert envelope["title"] == "AAPL ↓ 5.4% · NVDA $950.00 (band high)"
     assert envelope["priority"] == 5
+    # AAPL fell and NVDA rose out of its band.
+    assert envelope["level"] == {"name": "out of band", "tone": "warning", "icon": "arrow-up-down"}
     assert envelope["tags"] == {"task": ["test-finance-monitor"], "ticker": ["AAPL", "NVDA"]}
     assert "meta" not in envelope  # the body already carries each price
     assert envelope["body"].startswith("### AAPL")  # the title is the heading, not repeated
+
+
+def test_monitor_level_says_what_happened_and_which_way():
+    from pull.finance import Alert, _monitor_level
+
+    def alert(rising, label="15min", band_exit=False):
+        return Alert("X", 1.0, label, "v", band_exit=band_exit, rising=rising)
+
+    assert _monitor_level([alert(True), alert(True, "today")]) == {
+        "name": "move",
+        "icon": "trending-up",
+    }
+    assert _monitor_level([alert(False, "crossed")]) == {
+        "name": "back in band",
+        "icon": "trending-down",
+    }
+    assert _monitor_level([alert(False, "crossed"), alert(True)]) == {
+        "name": "move",
+        "icon": "arrow-up-down",
+    }
+    assert _monitor_level([alert(False, "crossed", band_exit=True)]) == {
+        "name": "out of band",
+        "tone": "warning",
+        "icon": "trending-down",
+    }
 
 
 async def test_report_prices_carry_their_own_currency(monkeypatch, mock_http):
