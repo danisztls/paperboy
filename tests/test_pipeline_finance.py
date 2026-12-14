@@ -537,3 +537,85 @@ def test_config_checks_the_macro_regions():
     both = _macro_cfg()
     both["pull"] = [{"finance": {"macro": ["br"], "report": {"stocks": ["AAPL"]}}}]
     assert validate_config({"tasks": [both]})
+
+
+def _mock_fred(mock_http, *, fail=()):
+    import re
+    from datetime import date
+
+    year = date.today().year
+    data = {
+        "DFEDTARU": [("2026-10-28", "4.00"), ("2026-10-29", "4.25"), ("2026-12-14", "4.25")],
+        "DFEDTARL": [("2026-12-14", "4.00")],
+        "CPIAUCSL": [("2026-10-01", "3.1"), ("2026-11-01", "2.93478")],
+        "PCEPILFE": [("2026-10-01", "2.8")],
+        "FEDTARMD": [(f"{year}-01-01", "4.1"), (f"{year + 1}-01-01", "3.6")],
+        "PCECTPIMD": [(f"{year}-01-01", "2.6")],
+        "GDPC1MD": [],
+        "UNRATEMD": [(f"{year}-01-01", ".")],
+        "T5YIE": [("2026-12-04", "2.14"), ("2026-12-11", "2.09")],
+        "DGS10": [("2026-12-04", "4.93"), ("2026-12-11", "4.93")],
+    }
+
+    def respond(url, **kwargs):
+        from aioresponses import CallbackResult
+
+        sid = url.query["series_id"]
+        assert url.query["api_key"] == "k-123"
+        assert url.query["units"] == ("pc1" if sid in ("CPIAUCSL", "PCEPILFE") else "lin")
+        if sid in fail:
+            return CallbackResult(status=500)
+        obs = [{"date": d, "value": v} for d, v in data[sid]]
+        return CallbackResult(payload={"observations": obs})
+
+    mock_http.get(
+        re.compile(r"https://api\.stlouisfed\.org/fred/series/observations.*"),
+        callback=respond,
+        repeat=True,
+    )
+
+
+async def test_macro_us_reads_fred_with_the_global_key(mock_http):
+    from datetime import date
+
+    year = date.today().year
+    _mock_fred(mock_http, fail=("GDPC1MD",))
+    mock_http.post(WEBHOOK_URL, status=204)
+    cfg = _macro_cfg()
+    cfg["pull"] = [{"finance": {"macro": ["us"]}}]
+    async with aiohttp.ClientSession() as session:
+        ctx = make_ctx(session)
+        ctx.config["fred"] = {"api_key": "k-123"}
+        await process_finance_task(cfg, {}, ctx)
+
+    body = _get_posted_body(mock_http)
+    assert "## 🏦 United States · " in body
+    assert "**target**: 4.00–4.25% (last move Oct 29, +0.25)" in body
+    assert f"**FOMC median**: {year} 4.10% · {year + 1} 3.60%" in body
+    assert "**CPI 12m**: 2.93% (Nov 2026) | **core PCE 12m**: 2.80% (Oct 2026)" in body
+    assert body.endswith("**5y breakeven**: 2.09% (−0.05) | **10y yield**: 4.93%")  # unmoved
+    assert "GDP" not in body and "Unemployment" not in body  # failed and empty series
+
+
+async def test_macro_us_without_a_key_posts_nothing(mock_http, monkeypatch, caplog):
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    cfg = _macro_cfg()
+    cfg["pull"] = [{"finance": {"macro": ["us"]}}]
+    async with aiohttp.ClientSession() as session:
+        result = await process_finance_task(cfg, {}, make_ctx(session))
+
+    assert result == {}  # nothing pulled: retried next run
+    assert "FRED key" in caplog.text
+
+
+async def test_a_failed_request_never_logs_the_key(caplog):
+    from pull import macro
+
+    class Boom:
+        def get(self, url, **kw):
+            raise RuntimeError(f"cannot reach {url}")
+
+    assert (
+        await macro._get_json(Boom(), "https://x/?api_key=k-123", "FRED X", secret="k-123") is None
+    )
+    assert "k-123" not in caplog.text and "api_key=***" in caplog.text

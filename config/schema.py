@@ -349,7 +349,7 @@ class _PullFinanceItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     report: _PullFinanceReport | None = None
     monitor: list[_PullFinanceMonitorRule] | None = None
-    macro: list[Literal["br"]] | None = Field(default=None, min_length=1)
+    macro: list[Literal["br", "us"]] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _exactly_one(self):
@@ -418,6 +418,13 @@ class _GlobalInbox(BaseModel):
     url: str | None = None
     token: str | None = None
     ops_channel: str | None = Field(default=None, pattern=_INBOX_CHANNEL)
+
+
+class _GlobalFred(BaseModel):
+    """The St. Louis Fed's FRED API, for the finance `macro: [us]` report."""
+
+    model_config = ConfigDict(extra="forbid")
+    api_key: str | None = None
 
 
 class _PushItem(BaseModel):
@@ -529,6 +536,7 @@ class _Config(BaseModel):
     model_config = ConfigDict(extra="forbid")
     discord: _GlobalDiscord | None = None
     inbox: _GlobalInbox | None = None
+    fred: _GlobalFred | None = None
     feeds: _Feeds | None = None
     llm: _GlobalLLM | None = None
     curate: _GlobalCurate | None = None

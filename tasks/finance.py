@@ -4,6 +4,7 @@
 """Finance task: yfinance quotes posted as a report or batched monitor alerts."""
 
 import logging
+import os
 
 from config import get_finance_cfg
 from pull.finance import FinanceSource
@@ -20,6 +21,9 @@ async def process_finance_task(task_cfg: dict, state: dict, ctx: RunContext) -> 
     with ctx.capture_task(name, "finance"):
         finance_cfg = dict(get_finance_cfg(task_cfg))
         finance_cfg["_task_name"] = name
+        if "macro" in finance_cfg:
+            fred = (ctx.config.get("fred") or {}).get("api_key") or os.environ.get("FRED_API_KEY")
+            finance_cfg["_keys"] = {"fred": fred}
 
         task_state = state.get("tasks", {}).get(name, {})
         is_monitor = "monitor" in finance_cfg

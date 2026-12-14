@@ -39,6 +39,9 @@ youtube:                    # optional — YouTube-feeds-only scope: the same ig
 retention:                  # optional — disk retention for logs and eval traces
   # days: 30               # delete files under <state_dir>/{logs,evals}/ older than this (default: 30; 0 disables)
 
+fred:                       # optional — the St. Louis Fed's FRED API, for the finance `macro: [us]` report
+  # api_key: !secret fred_api_key   # free key from fredaccount.stlouisfed.org/apikeys (else $FRED_API_KEY)
+
 llm:                        # optional — LLM provider credentials / options
   api_key:                  # per-provider API keys (omit to read from $DEEPSEEK_API_KEY / $GEMINI_API_KEY / $ANTHROPIC_API_KEY env var)
     deepseek: !secret deepseek_api_key
@@ -313,11 +316,14 @@ tasks:
   #    report per region. `br`: the Selic target from the last COPOM meeting, the
   #    12-month IPCA (IBGE), and the Focus survey's medians for IPCA, Selic, USD/BRL
   #    and GDP this year and next, each with its change over the week. Open APIs, no key.
+  #    `us` (needs the global `fred.api_key`): the fed funds target range and its last
+  #    move, 12-month CPI and core PCE, the FOMC's projection medians, and the 5-year
+  #    breakeven and 10-year Treasury yield with their weekly change.
   # - name: macro
   #   period: 7d
   #   pull:
   #     - finance:
-  #         macro: [br]
+  #         macro: [br, us]
   #   push:
   #     - discord:
   #         webhook: !secret discord_webhook_finance

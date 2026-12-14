@@ -322,17 +322,19 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
     return PullResult(new_items=[item], current_items=[])
 
 
-_REGION_NAMES = {"br": "Brazil"}
+_REGION_NAMES = {"br": "Brazil", "us": "United States"}
 
 
-async def _pull_macro(regions: list[str], session: aiohttp.ClientSession) -> PullResult | None:
+async def _pull_macro(
+    regions: list[str], session: aiohttp.ClientSession, keys: dict
+) -> PullResult | None:
     """One report per region (`pull/macro.py`); None when every region failed."""
     from pull import macro
 
     now_local = datetime.now().astimezone()
     items: list[Item] = []
     for region in regions:
-        body = await macro.REGIONS[region](session, now_local.date())
+        body = await macro.REGIONS[region](session, now_local.date(), keys)
         if body is None:
             log.error("[finance] Macro report for %s: every source failed", region)
             continue
@@ -496,7 +498,7 @@ class FinanceSource(Source):
         if "report" in cfg:
             return await _pull_report(cfg["report"], task_name)
         if "macro" in cfg:
-            return await _pull_macro(list(cfg["macro"]), session)
+            return await _pull_macro(list(cfg["macro"]), session, cfg.get("_keys") or {})
         if "monitor" in cfg:
             state_tickers = cfg.get("_state_tickers", {})
             last_run = cfg.get("_last_run")
