@@ -6,8 +6,8 @@
 Every run (the task's `period`) reads each repo's releases and keeps the changelog lines
 not reported before as `pending`. New lines go through an LLM triage; urgent ones (security,
 breaking changes, data loss, by default) are posted right away and leave `pending`. When the
-`releases.digest` period has elapsed, everything pending is summarized per repo and posted
-as one message. A repo seen for the first time is only recorded, so adding one never floods.
+`releases.digest` period has elapsed, everything pending is summarized and posted, one
+message per repo. A repo seen for the first time is only recorded, so adding one never floods.
 """
 
 import asyncio
@@ -34,6 +34,11 @@ URGENT_PRIORITY = 4
 
 def display_name(cfg: dict) -> str:
     return cfg.get("name") or cfg["repo"].split("/")[-1]
+
+
+def _tags(cfg: dict) -> list[str]:
+    """The repo's inbox tags, then its name."""
+    return [*((cfg.get("inbox") or {}).get("tags") or []), display_name(cfg)]
 
 
 def _versions(entries: list[dict]) -> str:
@@ -115,7 +120,7 @@ async def _urgent_items(
                     "heading": True,
                     "priority": URGENT_PRIORITY,
                     "level": "warning",
-                    "tags": [display_name(cfg)],
+                    "tags": _tags(cfg),
                 },
             )
         )
@@ -124,53 +129,50 @@ async def _urgent_items(
     return items
 
 
-async def _digest_item(
+async def _digest_items(
     name: str, ctx: RunContext, settings: dict, cfg_by_repo: dict, repos: dict
-) -> Item | None:
-    """Everything pending as one message, a section per repo; None when nothing is pending."""
+) -> list[Item]:
+    """One message per repo with pending releases, titled by the repo and its versions."""
     waiting = [repo for repo in cfg_by_repo if repos.get(repo, {}).get("pending")]
-    if not waiting:
-        return None
+    date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
 
-    async def section(repo: str) -> str:
+    async def item(repo: str) -> Item:
         cfg = cfg_by_repo[repo]
         entries = repos[repo]["pending"]
         lines = [line for e in entries for line in e["lines"]]
-        head = f"### {display_name(cfg)} · {_versions(entries)}"
-        if not lines:
-            return f"{head}\nNo changes beyond those already reported."
-        text = await summarize_digest(
-            display_name(cfg),
-            lines,
-            ctx.llm.summarize,
-            instructions=settings.get("instructions"),
-            analysis=ctx.analysis,
-            collector=ctx.collector,
-            task=name,
+        text = None
+        if lines:
+            extra = " ".join(filter(None, (settings.get("instructions"), cfg.get("instructions"))))
+            text = await summarize_digest(
+                display_name(cfg),
+                lines,
+                ctx.llm.summarize,
+                instructions=extra or None,
+                analysis=ctx.analysis,
+                collector=ctx.collector,
+                task=name,
+            )
+            if not text:
+                text = "\n".join(f"- {line}" for line in lines[:RAW_LINES_MAX])
+                if len(lines) > RAW_LINES_MAX:
+                    text += f"\n- …and {len(lines) - RAW_LINES_MAX} more"
+        inbox = cfg.get("inbox") or {}
+        latest = entries[-1]
+        return Item(
+            id=f"{name}:{repo}:{date}",
+            title=f"{display_name(cfg)} · {_versions(entries)}",
+            source=name,
+            url=latest["url"] or None,
+            body=text or "No changes beyond those already reported.",
+            meta={
+                "heading": True,
+                "repo": repo,
+                "tags": _tags(cfg),
+                **{k: inbox[k] for k in ("priority", "level") if inbox.get(k)},
+            },
         )
-        if not text:
-            text = "\n".join(f"- {line}" for line in lines[:RAW_LINES_MAX])
-            if len(lines) > RAW_LINES_MAX:
-                text += f"\n- …and {len(lines) - RAW_LINES_MAX} more"
-        return f"{head}\n{text}"
 
-    sections = await asyncio.gather(*(section(repo) for repo in waiting))
-    date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
-    return Item(
-        id=f"{name}:{date}",
-        title=date,
-        source=name,
-        body="\n\n".join(sections),
-        meta={
-            "heading": True,
-            "links": [
-                {"url": repos[r]["pending"][-1]["url"], "label": display_name(cfg_by_repo[r])}
-                for r in waiting
-                if repos[r]["pending"][-1]["url"]
-            ],
-            "tags": [display_name(cfg_by_repo[r]) for r in waiting],
-        },
-    )
+    return list(await asyncio.gather(*(item(repo) for repo in waiting)))
 
 
 async def process_releases_task(task_cfg: dict, state: dict, ctx: RunContext) -> dict:
@@ -221,9 +223,9 @@ async def process_releases_task(task_cfg: dict, state: dict, ctx: RunContext) ->
         now = datetime.now(UTC)
         digest_period = parse_period(settings.get("digest", DEFAULT_DIGEST))
         digest_due = ctx.force or is_due({"last_run": prev.get("last_digest")}, digest_period, now)
-        digest = await _digest_item(name, ctx, settings, cfg_by_repo, repos) if digest_due else None
+        digest = await _digest_items(name, ctx, settings, cfg_by_repo, repos) if digest_due else []
 
-        items = urgent + ([digest] if digest else [])
+        items = urgent + digest
         if ctx.analysis:
             ctx.record_push(len(items))
             return {}
@@ -235,9 +237,11 @@ async def process_releases_task(task_cfg: dict, state: dict, ctx: RunContext) ->
         out = {"last_run": utc_now_iso(), "repos": repos}
         out["last_digest"] = prev.get("last_digest")
         if digest_due:
-            if digest is None or await deliver_text(ctx, task_cfg, [digest], name):
+            # Each repo's message on its own: one refused keeps only that repo pending.
+            posted = [it for it in digest if await deliver_text(ctx, task_cfg, [it], name)]
+            for it in posted:
+                repos[it.meta["repo"]]["pending"] = []
+            if len(posted) == len(digest):
                 out["last_digest"] = utc_now_iso()
-                for rs in repos.values():
-                    rs["pending"] = []
         ctx.record_push(len(items))
         return {name: out}

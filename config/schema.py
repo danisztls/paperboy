@@ -378,11 +378,13 @@ class _PullReleaseItem(BaseModel):
     repo: str = Field(pattern=r"^[\w.-]+/[\w.-]+$")
     name: str | None = None
     prereleases: bool = False
-    tags: str | None = None
+    match: str | None = None  # regex a tag must match
+    instructions: str | None = None  # extra guidance for this repo's digest summary
+    inbox: _FeedInbox | None = None  # tags for this repo's messages; priority/level for its digest
 
-    @field_validator("tags")
+    @field_validator("match")
     @classmethod
-    def _valid_tags(cls, v):
+    def _valid_match(cls, v):
         if v is not None:
             try:
                 re.compile(v)

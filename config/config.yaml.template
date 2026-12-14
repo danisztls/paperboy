@@ -340,7 +340,7 @@ tasks:
   # Detected by pull containing release items. Each run (period) reads the repos' releases and
   # keeps the changelog lines not reported before (cumulative notes repeat earlier lines; only
   # new ones count). New lines are triaged by the summarize model: urgent ones post right away,
-  # the rest wait for the digest. A repo seen for the first time is only recorded, never posted.
+  # the rest wait for the digest, which posts one message per repo. A repo seen for the first time is only recorded, never posted.
   # GitHub is read anonymously (60 requests an hour); set GITHUB_TOKEN to raise the limit.
   # - name: releases
   #   period: 6h               # how often to check for new releases
@@ -354,7 +354,12 @@ tasks:
   #         repo: owner/name
   #         name: "Project"    # optional; display name (default: the repo's name)
   #         prereleases: false # default false; true includes GitHub prereleases
-  #         tags: "^v\\d"      # optional regex; only tags matching it count
+  #         match: "^v\\d+\\.\\d+\\.0$"  # optional regex; only tags matching it count
+  #                          #   (here: skip patch releases, keep x.y.0)
+  #         instructions: "Only breaking changes and major features."  # optional, this repo's digest
+  #         inbox:           # optional; this repo's messages
+  #           tags: [web]    #   inbox tags (the repo's name is always added)
+  #           priority: 2    #   priority/level of its digest message (urgent ones are 4/warning)
   #   push:
   #     - inbox:
   #         channel: releases

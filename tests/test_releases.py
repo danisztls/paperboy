@@ -166,7 +166,7 @@ async def test_digest_posts_pending_and_clears(mock_http):
     async with aiohttp.ClientSession() as session:
         out = await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
     (post,) = _posts(mock_http)
-    assert "### Widget · v2\n- Fixes B (#2)" in post
+    assert "## Widget · v2\n- Fixes B (#2)" in post
     assert out[NAME]["repos"][REPO]["pending"] == []
     assert out[NAME]["last_digest"] > "2020"
 
@@ -192,7 +192,7 @@ async def test_digest_falls_back_to_raw_lines(mock_http):
         await process_releases_task(
             _cfg(urgent=False), _state(prev), make_ctx(session, summarize=llm)
         )
-    assert "### Widget · v1\n- X" in _posts(mock_http)[0]
+    assert "## Widget · v1\n- X" in _posts(mock_http)[0]
 
 
 async def test_prereleases_off_by_default(mock_http):
@@ -224,10 +224,64 @@ async def test_github_down_saves_nothing(mock_http):
             "duplicate release repo",
         ),
         ({"pull": [{"release": {"repo": "not a repo"}}]}, "pattern"),
-        ({"pull": [{"release": {"repo": "a/b", "tags": "("}}]}, "invalid regex"),
+        ({"pull": [{"release": {"repo": "a/b", "match": "("}}]}, "invalid regex"),
     ],
 )
 def test_config_validation(task, error):
     cfg = {"tasks": [{"name": "r", "push": [{"discord": {"webhook": "https://d/w"}}], **task}]}
     errors = validate_config(cfg)
     assert any(error in e for e in errors), json.dumps(errors)
+
+
+INBOX = "https://inbox.example"
+OTHER = "acme/gadget"
+OTHER_API = re.compile(r"^https://api\.github\.com/repos/acme/gadget/releases.*$")
+
+
+def _pending(repo, tag, line):
+    return {
+        "tags": [tag],
+        "keys": [],
+        "pending": [
+            {
+                "tag": tag,
+                "url": f"https://github.com/{repo}/releases/tag/{tag}",
+                "published": None,
+                "prerelease": False,
+                "lines": [line],
+            }
+        ],
+    }
+
+
+async def test_digest_one_inbox_message_per_repo_with_tags(mock_http):
+    cfg = {
+        "name": NAME,
+        "releases": {"urgent": False},
+        "pull": [
+            {"release": {"repo": REPO, "name": "Widget", "inbox": {"tags": ["web"]}}},
+            {"release": {"repo": OTHER, "instructions": "Only breaking changes."}},
+        ],
+        "push": [{"inbox": {"channel": "releases", "url": INBOX, "token": "t"}}],
+    }
+    prev = {
+        "last_digest": "2020-01-01T00:00:00+00:00",
+        "repos": {REPO: _pending(REPO, "v2", "A"), OTHER: _pending(OTHER, "v9", "B")},
+    }
+    mock_http.get(API, payload=[_rel("v2", BODY_1)])
+    mock_http.get(OTHER_API, payload=[])
+    mock_http.post(f"{INBOX}/releases", payload={"id": "1"}, status=200)
+    mock_http.post(f"{INBOX}/releases", status=400, payload={"error": "no"}, repeat=True)
+    llm = FakeLLMAdapter()
+    llm.queue_text("- A")
+    llm.queue_text("- B")
+    async with aiohttp.ClientSession() as session:
+        out = await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
+    sent = [c.kwargs["json"] for c in mock_http.requests[("POST", URL(f"{INBOX}/releases"))]]
+    first = sent[0]
+    assert first["title"] == "Widget · v2" and first["tags"] == ["releases", "web", "Widget"]
+    assert any("Only breaking changes." in c["instructions"] for c in llm.calls)
+    # Widget went out, gadget was refused: only gadget stays pending, the clock waits.
+    repos = out[NAME]["repos"]
+    assert repos[REPO]["pending"] == [] and repos[OTHER]["pending"][0]["tag"] == "v9"
+    assert out[NAME]["last_digest"].startswith("2020")

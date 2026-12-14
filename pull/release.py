@@ -105,14 +105,14 @@ def _release(raw: dict) -> Release:
 
 def selected(cfg: dict, releases: list[Release]) -> list[Release]:
     """The releases a repo's config keeps: prereleases only with `prereleases: true`, and
-    only tags matching `tags` when set."""
-    tags = re.compile(cfg["tags"]) if cfg.get("tags") else None
+    only tags matching `match` when set."""
+    match = re.compile(cfg["match"]) if cfg.get("match") else None
     return [
         r
         for r in releases
         if r.tag
         and (cfg.get("prereleases") or not r.prerelease)
-        and (tags is None or tags.search(r.tag))
+        and (match is None or match.search(r.tag))
     ]
 
 
