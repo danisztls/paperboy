@@ -23,6 +23,7 @@ Fixtures live in `tests/fixtures/` (`feed_basic.xml`, `feed_b.xml`, `article_bas
 - Agentic corroboration curate (`curate.corroborate`): the search → finish → verdict loop over a warm conversation, with `process._vasco.search` faked; verdicts decode onto items and the final call carries a multi-turn `messages` conversation.
 - `--analysis` filter render (`test_render.py`): the corroboration trajectory (searched queries + top hits) and cache hit ratio show on the agentic path, and are omitted on the standard path.
 - `config.scope.layer_dict` (global→task→feed block merging: precedence, partial overrides, non-dict/None blocks skipped, inputs not mutated).
+- Config `include:` (`test_config_include.py`): globbed and listed task files appended in order with `!secret` resolved, a missing path or non-list file rejected, duplicate task names across files, validation errors naming the task.
 - `main.merge_task_results` orchestrator invariant — empty / exception task results leave state untouched.
 - `main.prune_old_files` retention sweep.
 - `claude_cli` adapter (`test_claude_cli_adapter.py`): the subprocess boundary is faked (`shutil.which` stubbed + `asyncio.create_subprocess_exec` → `_FakeProc`), asserting argv construction (hermetic flags, `--system-prompt`/`--effort` conditionals, no `--json-schema`), the `messages`→system+body render, structured parse + trace keys, env auth-stripping, prompt-over-stdin, and fail-open paths. No real `claude` call.

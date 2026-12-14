@@ -5,6 +5,7 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 ## `loader.py`
 
 - `load_config(path)` — reads YAML or JSON; YAML supports `!secret <key>` resolved against a sibling `secrets.yaml`.
+- A top-level `include:` (a path or list of paths, globs allowed, relative to the config's directory) is consumed here, not by the schema: each matched file is a plain list of tasks (same `!secret` loader), appended after the inline `tasks:` in pattern order, each glob's matches sorted. A literal path that doesn't exist, or a file that isn't a list, raises `ValueError`. The key is popped, so `_Config` never sees it.
 
 ## `values.py` — primitives and raw-dict accessors
 
@@ -15,7 +16,7 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 
 ## `schema.py` — Pydantic validation
 
-- `validate_config(config)` — validates the full config against `_Config`, returns a list of error strings.
+- `validate_config(config)` — validates the full config against `_Config`, returns a list of error strings. A task's location is printed by its name (`tasks[news].pull`), not its index, since tasks may come from several files. `_Config` rejects duplicate task names (state is keyed by name).
 - `period` is a task-level key (`_Task.period`) **and** an optional per-feed override on `_PullFeedItem`/`_PullYouTubeItem` (same `_Period` grammar). `_Task._check_task` rejects per-feed `period:` on `kind: digest` tasks.
 - A finance monitor rule (`_PullFinanceMonitorRule`) needs at least one of `delta`, `day_delta`, `price`; both deltas must be positive.
 - Releases: `_PullReleaseItem` (`repo` as `owner/name`, `name`, `prereleases`, `match` regex on the tag, `instructions`, and an `inbox` block — the feeds' `_FeedInbox` — for its messages' tags and its digest's priority/level) and the task-level `_TaskReleases` block (`digest` period, `urgent` bool or criteria string, `instructions`). `_check_task` rejects mixing `release` with other pull types, a repeated repo, and a `releases` block without release items.

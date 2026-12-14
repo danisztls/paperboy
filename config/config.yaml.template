@@ -96,6 +96,15 @@ summarize:                  # optional — global defaults for LLM summarization
   #                           # track > original. Unset = vascod's default (original language).
   #                           # Overridable per task/feed under their `summarize:` dict.
 
+# optional — more tasks from other files, appended after `tasks:` below (which may then be empty or
+# absent). Paths and globs resolve against this file's directory; a glob's matches load in sorted
+# order. Each file is a plain YAML list of tasks, `!secret` works in it, and task names must be
+# unique across all files. Useful to keep one file per channel or topic, e.g.:
+#   tasks/news.yaml  →  - name: world-news
+#                         pull: [...]
+#                         push: [...]
+# include: tasks/*.yaml     # or a list: [tasks/news.yaml, tasks/finance.yaml]
+
 tasks:
   # RSS task: fetches feeds and posts new entries as Discord embeds.
   - name: my-feeds

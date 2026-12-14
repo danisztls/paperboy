@@ -618,11 +618,25 @@ class _Config(BaseModel):
     retention: _Retention | None = None
     tasks: list[_Task]
 
+    @model_validator(mode="after")
+    def _check_unique_task_names(self):
+        seen: set[str] = set()
+        dupes = sorted({t.name for t in self.tasks if t.name in seen or seen.add(t.name)})
+        if dupes:
+            raise ValueError(f"duplicate task name: {', '.join(dupes)}")
+        return self
 
-def _fmt_loc(loc: tuple) -> str:
+
+def _fmt_loc(loc: tuple, tasks: Any = None) -> str:
+    """`tasks[3].pull` → `tasks[news].pull`: an index means little once tasks come from several files."""
     parts = []
-    for p in loc:
-        parts.append(f"[{p}]" if isinstance(p, int) else ("." + p if parts else p))
+    for i, p in enumerate(loc):
+        if isinstance(p, int) and i == 1 and loc[0] == "tasks" and isinstance(tasks, list):
+            task = tasks[p] if p < len(tasks) else None
+            name = task.get("name") if isinstance(task, dict) else None
+            parts.append(f"[{name}]" if isinstance(name, str) else f"[{p}]")
+        else:
+            parts.append(f"[{p}]" if isinstance(p, int) else ("." + p if parts else p))
     return "".join(parts)
 
 
@@ -631,6 +645,8 @@ def validate_config(config: dict) -> list[str]:
         _Config.model_validate(config)
         return []
     except ValidationError as exc:
+        tasks = config.get("tasks") if isinstance(config, dict) else None
         return [
-            f"{_fmt_loc(e['loc'])}: {e['msg'].removeprefix('Value error, ')}" for e in exc.errors()
+            f"{_fmt_loc(e['loc'], tasks) or 'config'}: {e['msg'].removeprefix('Value error, ')}"
+            for e in exc.errors()
         ]

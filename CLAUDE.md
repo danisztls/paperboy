@@ -46,7 +46,7 @@ After any implementation, run format then lint before finishing.
 
 Commit when a change is done, without waiting to be asked, and commit atomically: one commit per self-contained change (code, tests and the `CLAUDE.md` it touches together), splitting unrelated changes made in the same session into separate commits, down to the hunk where one file carries both.
 
-Config is read from `$XDG_CONFIG_HOME/paperboy/config.yaml` (default `~/.config/paperboy/config.yaml`) and state is written to `$XDG_DATA_HOME/paperboy/state.json` (default `~/.local/share/paperboy/state.json`). Both paths can be overridden: pass `--config` and/or `--state`. Copy `config/config.yaml.template` and fill in webhook URLs and feed URLs.
+Config is read from `$XDG_CONFIG_HOME/paperboy/config.yaml` (default `~/.config/paperboy/config.yaml`) and state is written to `$XDG_DATA_HOME/paperboy/state.json` (default `~/.local/share/paperboy/state.json`). Both paths can be overridden: pass `--config` and/or `--state`. Copy `config/config.yaml.template` and fill in webhook URLs and feed URLs. Tasks can be split across files with a top-level `include:` (e.g. `include: tasks/*.yaml`, one task list per file, relative to the config's directory); see `config/CLAUDE.md`.
 
 Logs are written to `<state_dir>/logs/<timestamp>.log` on every run. With `inbox.ops_channel` set, the ERROR lines of a run are also posted to the inbox as one message (`push/ops.py`).
 
