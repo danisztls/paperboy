@@ -68,7 +68,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "priority": 2,
             "level": "warning",
             "key": message_key("world-news", "1"),
-            "tags": ["world-news"],
+            "tags": {"task": ["world-news"]},
         },
         {
             "title": "Second",
@@ -79,7 +79,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "priority": 2,
             "level": "warning",
             "key": message_key("world-news", "2"),
-            "tags": ["world-news"],
+            "tags": {"task": ["world-news"]},
         },
     ]
     assert posts[0][1] == {"Authorization": "Bearer inb_test"}
@@ -206,7 +206,7 @@ async def test_a_digest_is_one_message_per_topic_with_its_citations(mock_http):
     assert second["body"] == "Rates held. [Wire]"
     assert first["source"] == second["source"] == "world-news"
     # The section is a tag, and the topics after the first of a group inherit it.
-    assert first["tags"] == second["tags"] == ["World-Economy"]
+    assert first["tags"] == second["tags"] == {"section": ["World-Economy"]}
     assert "links" not in first and "feedback" not in first  # not a curated task
     date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
     assert first["key"] == message_key("world-news", f"{date}:mkts")
@@ -341,7 +341,8 @@ async def test_a_digest_numbers_a_source_cited_twice_in_one_paragraph(mock_http)
 
 async def test_tags_are_the_configured_ones_the_task_and_the_items_own(mock_http):
     mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
-    item = Item(id="1", title="x", source="s", meta={"tags": ["Vila Nova", "tech", "x" * 40]})
+    item_tags = {"": ["Vila Nova", "tech", "x" * 40], "topic": ["tech"]}
+    item = Item(id="1", title="x", source="s", meta={"tags": item_tags})
     async with aiohttp.ClientSession() as session:
         await InboxItemTarget().push(
             PushContext(items=[item]), _cfg(tags=["tech", "daily"]), session
@@ -353,8 +354,14 @@ async def test_tags_are_the_configured_ones_the_task_and_the_items_own(mock_http
         )
 
     item_env, digest_env = (p[0] for p in _posts(mock_http))
-    assert item_env["tags"] == ["tech", "daily", "world-news", "Vila-Nova", "x" * 32]
-    assert digest_env["tags"] == ["daily"]  # the task's name is already the topic's source
+    # A tag repeats only in another group; `task` holds the task's name.
+    assert item_env["tags"] == {
+        "": ["tech", "daily", "Vila-Nova", "x" * 32],
+        "task": ["world-news"],
+        "topic": ["tech"],
+    }
+    assert list(item_env["tags"]) == ["", "task", "topic"]
+    assert digest_env["tags"] == {"": ["daily"]}  # the task's name is already the topic's source
 
 
 def test_config_checks_inbox_tags():
@@ -370,6 +377,12 @@ def test_config_checks_inbox_tags():
     assert validate_config(cfg(["two words"]))
     assert validate_config(cfg(["x" * 33]))
     assert validate_config(cfg([f"t{i}" for i in range(10)]))
+    assert validate_config(cfg({"topic": ["web", "lang"], "project": ["svelte"]})) == []
+    assert validate_config(cfg({"Topic": ["web"]}))
+    assert validate_config(cfg({"topic": "web"}))
+    assert validate_config(
+        cfg({"a": [f"t{i}" for i in range(5)], "b": [f"t{i}" for i in range(5)]})
+    )
 
 
 async def test_an_item_links_its_url_then_its_own_links(mock_http):

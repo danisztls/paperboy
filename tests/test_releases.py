@@ -259,7 +259,7 @@ async def test_digest_one_inbox_message_per_repo_with_tags(mock_http):
         "name": NAME,
         "releases": {"urgent": False},
         "pull": [
-            {"release": {"repo": REPO, "name": "Widget", "inbox": {"tags": ["web"]}}},
+            {"release": {"repo": REPO, "name": "Widget", "inbox": {"tags": {"topic": ["web"]}}}},
             {"release": {"repo": OTHER, "instructions": "Only breaking changes."}},
         ],
         "push": [{"inbox": {"channel": "releases", "url": INBOX, "token": "t"}}],
@@ -279,7 +279,8 @@ async def test_digest_one_inbox_message_per_repo_with_tags(mock_http):
         out = await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
     sent = [c.kwargs["json"] for c in mock_http.requests[("POST", URL(f"{INBOX}/releases"))]]
     first = sent[0]
-    assert first["title"] == "Widget · v2" and first["tags"] == ["releases", "web", "Widget"]
+    assert first["title"] == "Widget · v2"
+    assert first["tags"] == {"task": ["releases"], "topic": ["web"], "project": ["Widget"]}
     assert any("Only breaking changes." in c["instructions"] for c in llm.calls)
     # Widget went out, gadget was refused: only gadget stays pending, the clock waits.
     repos = out[NAME]["repos"]

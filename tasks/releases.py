@@ -18,6 +18,7 @@ from config import get_release_cfgs, parse_period
 from pipeline import Item
 from process.releases import summarize_digest, triage
 from pull.release import fetch_releases, selected
+from push.inbox import tag_groups
 from tasks.context import RunContext
 from tasks.delivery import deliver_text
 from tasks.due import is_due
@@ -36,9 +37,10 @@ def display_name(cfg: dict) -> str:
     return cfg.get("name") or cfg["repo"].split("/")[-1]
 
 
-def _tags(cfg: dict) -> list[str]:
-    """The repo's inbox tags, then its name."""
-    return [*((cfg.get("inbox") or {}).get("tags") or []), display_name(cfg)]
+def _tags(cfg: dict) -> dict[str, list[str]]:
+    """The repo's inbox tags, its name added to the group `project`."""
+    groups = tag_groups((cfg.get("inbox") or {}).get("tags"))
+    return {**groups, "project": [*groups.get("project", []), display_name(cfg)]}
 
 
 def _versions(entries: list[dict]) -> str:

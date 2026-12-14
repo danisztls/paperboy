@@ -7,7 +7,8 @@ Each item becomes one message with its link in `links`; a digest becomes one mes
 topic, titled by the topic's label, its sources cited inline (no `links`: they would repeat
 the body). A curated task's messages ask for feedback (`push.feedback`). An item's `meta` may carry `priority` and
 `level` (overriding the task's), `skip_image` (no `images`), `fields` (shown as the message's `meta`) and `tags`
-(after the task's configured tags and its name).
+(a list, or a mapping of inbox tag group to list; after the task's configured tags and its name, which is
+in the group `task`).
 The inbox's URL and token come from the task's `inbox` push block, then the global
 `inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables.
 """
@@ -140,10 +141,39 @@ def _item_images(item: Item) -> list[dict] | None:
     return images or None
 
 
-def _tags(inbox: dict, *extra) -> list[str] | None:
-    """The configured tags, then `extra` (an item's task name and own tags): one word each, 10 at most."""
-    words = ("-".join(str(v).split())[:_TAG_LIMIT] for v in (*(inbox.get("tags") or []), *extra))
-    return list(dict.fromkeys(w for w in words if w))[:_TAGS] or None
+# The inbox group holding the task's name, so a channel shared by tasks filters by task.
+TASK_GROUP = "task"
+
+
+def tag_groups(tags) -> dict[str, list[str]]:
+    """Tags as the inbox groups them: a mapping of group to words as is, a list as the group `""` (none)."""
+    if not tags:
+        return {}
+    if isinstance(tags, dict):
+        return {str(group): list(words or []) for group, words in tags.items()}
+    return {"": list(tags)}
+
+
+def _tags(inbox: dict, task: str = "", item_tags=None) -> dict[str, list[str]] | None:
+    """The configured tags, then the task's name (group `task`), then the item's own tags.
+
+    Each tag is made one word, cut to 32 characters and kept once per group; 10 at most in all.
+    """
+    out: dict[str, list[str]] = {}
+    count = 0
+    for groups in (
+        tag_groups(inbox.get("tags")),
+        {TASK_GROUP: [task]} if task else {},
+        tag_groups(item_tags),
+    ):
+        for group, words in groups.items():
+            for value in words:
+                word = "-".join(str(value).split())[:_TAG_LIMIT]
+                if not word or word in out.get(group, ()) or count >= _TAGS:
+                    continue
+                out.setdefault(group, []).append(word)
+                count += 1
+    return out or None
 
 
 def _item_envelope(item: Item, task: str, inbox: dict, feedback: bool = False) -> dict:
@@ -161,7 +191,7 @@ def _item_envelope(item: Item, task: str, inbox: dict, feedback: bool = False) -
         "priority": item.meta.get("priority") or inbox.get("priority"),
         "level": item.meta.get("level") or inbox.get("level"),
         "key": message_key(task, item.id),
-        "tags": _tags(inbox, task, *(item.meta.get("tags") or ())),
+        "tags": _tags(inbox, task, item.meta.get("tags")),
         "meta": _item_meta(item),
         "feedback": FEEDBACK_OFFER if feedback else None,
     }
@@ -224,7 +254,7 @@ def _topic_envelopes(
             "title": _cut(para.label, _TITLE_LIMIT) or date_str,
             "body": _cut_bytes(_render_paragraph(para, cite_map), _BODY_LIMIT),
             "source": _cut(name, _SOURCE_LIMIT),
-            "tags": _tags(inbox, *([section] if section else [])),
+            "tags": _tags(inbox, item_tags={"section": [section]} if section else None),
             "priority": inbox.get("priority"),
             "level": inbox.get("level"),
             "key": message_key(name, ident),

@@ -255,7 +255,25 @@ class _FeedCurate(BaseModel):
     skip: bool | None = None
 
 
-_InboxTags = list[Annotated[str, Field(pattern=r"^\S{1,32}$")]] | None
+_TagWord = Annotated[str, Field(pattern=r"^\S{1,32}$")]
+# The inbox's tag group names: lowercase, starting with a letter.
+_TagGroup = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,23}$")]
+
+
+def _tags_up_to(most: int):
+    """Inbox tags: a list (tags in no group) or a mapping of group to list, `most` tags in all."""
+
+    def check(value):
+        if (
+            value
+            and sum(len(v) for v in (value.values() if isinstance(value, dict) else [value])) > most
+        ):
+            raise ValueError(f"at most {most} tags in all")
+        return value
+
+    return Annotated[list[_TagWord] | dict[_TagGroup, list[_TagWord]] | None, AfterValidator(check)]
+
+
 _InboxLevel = Literal["info", "success", "warning", "error"] | None
 
 
@@ -265,7 +283,7 @@ class _FeedInbox(BaseModel):
     model_config = ConfigDict(extra="forbid")
     priority: int | None = Field(default=None, ge=1, le=5)
     level: _InboxLevel = None
-    tags: _InboxTags = Field(default=None, max_length=8)
+    tags: _tags_up_to(8) = None
 
 
 class _PullFeedItem(BaseModel):
@@ -450,7 +468,7 @@ class _PushInboxItem(BaseModel):
     token: str | None = None
     priority: int | None = Field(default=None, ge=1, le=5)
     level: _InboxLevel = None
-    tags: _InboxTags = Field(default=None, max_length=9)
+    tags: _tags_up_to(9) = None
 
 
 class _GlobalInbox(BaseModel):

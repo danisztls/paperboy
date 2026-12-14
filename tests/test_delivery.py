@@ -136,7 +136,7 @@ async def test_a_research_answer_the_inbox_refuses_still_saves_state(mock_http):
 async def test_a_feeds_inbox_block_overrides_the_tasks_for_its_items(mock_http):
     mock_http.get(FEED_URL, body=load_fixture("feed_basic.xml"))
     mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
-    task = _task([{"inbox": {**INBOX_PUSH["inbox"], "priority": 2, "tags": ["news"]}}])
+    task = _task([{"inbox": {**INBOX_PUSH["inbox"], "priority": 2, "tags": {"topic": ["news"]}}}])
     task["pull"][0]["feed"]["inbox"] = {"priority": 4, "level": "warning", "tags": ["urgent"]}
     assert validate_config({"tasks": [task]}) == []
 
@@ -144,4 +144,4 @@ async def test_a_feeds_inbox_block_overrides_the_tasks_for_its_items(mock_http):
 
     for envelope in _posted(mock_http, CHANNEL_URL):
         assert envelope["priority"] == 4 and envelope["level"] == "warning"
-        assert envelope["tags"] == ["news", task["name"], "urgent"]
+        assert envelope["tags"] == {"topic": ["news"], "task": [task["name"]], "": ["urgent"]}

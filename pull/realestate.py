@@ -155,7 +155,10 @@ def _to_item(listing: dict, source: str) -> Item:
         image=image,
         images=images,
         meta={k: listing.get(k) for k in _META_FIELDS}
-        | {"fields": _fields(listing), "tags": [n] if (n := listing.get("neighborhood")) else []},
+        | {
+            "fields": _fields(listing),
+            "tags": {"neighborhood": [n]} if (n := listing.get("neighborhood")) else {},
+        },
     )
 
 

@@ -392,7 +392,7 @@ async def test_monitor_inbox_message_names_the_alerts_and_a_band_exit_is_louder(
     envelope = mock_http.requests[("POST", URL(channel))][0].kwargs["json"]
     assert envelope["title"] == "AAPL ↓ 5.4% · NVDA $950.00 (band high)"
     assert envelope["priority"] == 5
-    assert envelope["tags"] == ["test-finance-monitor", "AAPL", "NVDA"]
+    assert envelope["tags"] == {"task": ["test-finance-monitor"], "ticker": ["AAPL", "NVDA"]}
     assert "meta" not in envelope  # the body already carries each price
     assert envelope["body"].startswith("### AAPL")  # the title is the heading, not repeated
 

@@ -328,7 +328,7 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
         source="finance",
         body=_format_report(quotes),
         # A body-only target (Discord text) puts the title on top as the heading.
-        meta={"heading": True, "tags": [t for t, q in quotes.items() if q]},
+        meta={"heading": True, "tags": {"ticker": [t for t, q in quotes.items() if q]}},
     )
     return PullResult(new_items=[item], current_items=[])
 
@@ -494,7 +494,7 @@ async def _pull_monitor(
 
     new_items: list[Item] = []
     if alerts:
-        meta: dict = {"heading": True, "tags": list(_group_alerts(alerts))}
+        meta: dict = {"heading": True, "tags": {"ticker": list(_group_alerts(alerts))}}
         if any(a.band_exit for a in alerts):
             meta["priority"] = 5  # leaving a price band is louder than a plain move
         new_items = [
