@@ -59,6 +59,14 @@ class CurateAction(BaseModel):
     )
 
 
+# Feed bodies reach targets whole; the curate prompt only needs the gist (and stays cheap).
+CURATE_DESCRIPTION_MAX = 512
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
 _SEARCH_PREAMBLE = textwrap.dedent("""\
     ## Corroboration tool
 
@@ -483,7 +491,7 @@ async def curate_items(
             payload_item: dict = {"id": global_id, "title": item.title, "url": item.url}
             desc = item.summary or item.body
             if desc:
-                payload_item["description"] = desc
+                payload_item["description"] = _cut(desc, CURATE_DESCRIPTION_MAX)
             group["items"].append(payload_item)
             id_map[global_id] = item
             global_id += 1

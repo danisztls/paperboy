@@ -14,6 +14,7 @@ Between-pull-and-push processing stages.
   - `coverage` is `list[CoverageUpdate]` (the `pipeline.py` NamedTuple), converted from `CoverageItem` at the return boundary.
 - `CoverageItem` is the Pydantic structured-output model; `CoverageUpdate` (NamedTuple from `pipeline.py`) is the pipeline type, used for the ledger merge (`feed_state.apply_coverage`) and to derive `MemoryParagraph`s for the digest render in `tasks/feeds.py`.
 - When `explain: true`, passing-item reasons are ELI5-style (2–3 sentences); `analysis` forces it.
+- Item descriptions in the payload are cut to `CURATE_DESCRIPTION_MAX` (512) characters: pull keeps bodies whole for the targets, but the classifier only needs the gist.
 - Feed-level bypass: feeds with `curate.skip: true` are tagged in `tasks/feeds.py` via `item.meta["curate_skip"]` and skipped from the LLM payload (they always pass).
 
 ## `filter_heuristic.py` — regex-based filters

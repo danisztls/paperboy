@@ -14,7 +14,6 @@ from constants import USER_AGENT
 from pipeline import Item, PullResult, Source
 from process.filter_heuristic import apply_regex, url_filtered
 
-DESCRIPTION_MAX = 512
 DEFAULT_ENTRY_MAX_AGE_SECONDS = 7 * 86400
 
 # YouTube feeds surface Shorts as /shorts/<id> links (regular videos are /watch?v=).
@@ -222,14 +221,12 @@ async def get_new_entries(
                     {"id": eid, "before": _orig_body[:300], "after": body[:300]}
                 )
         body = "\n".join(line for line in body.splitlines() if line.strip())
-        if len(body) > DESCRIPTION_MAX:
-            body = body[:DESCRIPTION_MAX].rstrip() + "…"
         body = _escape_markdown(body)
 
         pt = entry.get("published_parsed") or entry.get("updated_parsed")
         published = datetime(*pt[:6], tzinfo=UTC) if pt else None
 
-        title = (_entry_title(entry) or "(no title)")[:256]
+        title = _entry_title(entry) or "(no title)"
         if title_transform:
             _orig_title = title
             title = apply_regex(title_transform, title)

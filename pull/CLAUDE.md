@@ -12,7 +12,7 @@ A `youtube` pull item is **not** a separate source — `config.get_feeds` expand
 - A recognized feed with no entries is a successful pull, not a parse failure. feedparser flags `NonXMLContentType` on every feed here because it gets bytes with no Content-Type header, so that flag alone doesn't count as an error. HTML and truncated bodies still return `None`.
 - `current_items` dicts include `source_date` (ISO8601) when the entry has a pubDate/updated date.
 - Entry ID is `entry.link`; entries with no link or older than 7 days are skipped.
-- Bodies are HTML-stripped (BeautifulSoup `get_text`), truncated to 512 chars, Markdown-escaped.
+- Bodies are HTML-stripped (BeautifulSoup `get_text`) and Markdown-escaped, never truncated: each target cuts to its own limits (Discord in `push/discord.py`, the inbox in `push/inbox.py`), and the curate prompt to `CURATE_DESCRIPTION_MAX`.
 - `_entry_image` resolves a single image URL from feed metadata only, via fallback chain: `media_thumbnail` → `media_content` (medium `image` or `image/*` type) → `enclosures` (`image/*`) → `links` (`rel=enclosure`, `image/*`). It does not scrape `<img>` tags out of body HTML.
 - `get_new_entries` reads the **already-resolved** `ignore` / `skip` / `description` / `title` blocks off the feed cfg — `tasks/feeds.py:pull_feeds` merges the global→task→feed (+ youtube-scope) layers and injects them. The blocks:
   - `ignore.description` → drop the body entirely (`body = ""`); else `description` runs `apply_regex` (`remove`/`extract`/`replace`); `title` likewise. `ignore.image` is consumed later (`tasks/feeds.py` meta loop), not here.

@@ -148,7 +148,7 @@ def _to_item(listing: dict, source: str) -> Item:
     image = _abs_url(url, listing.get("image")) or (images[0] if images else None)
     return Item(
         id=url,
-        title=title[:256],
+        title=title,
         source=source,
         url=url,
         body=_format_body(listing),

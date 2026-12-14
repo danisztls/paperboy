@@ -87,6 +87,15 @@ async def post_text_to_discord(
 
 
 _CONTENT_LIMIT = 2000
+# Discord's embed title limit; item bodies are kept short in a channel (the inbox gets them whole).
+_TITLE_LIMIT = 256
+_BODY_MAX = 512
+
+
+def _cut(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
 _LINE_WIDTH = 120
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
 _LINK_RE = re.compile(r"\[+[^\]]*\]\(<[^>]*>\)\]*")
@@ -264,12 +273,12 @@ async def post_to_discord(
     color: int | None = None,
 ) -> None:
     embed = {
-        "title": entry.title,
+        "title": _cut(entry.title, _TITLE_LIMIT - 1),
         "url": entry.url or None,
         "color": color if color is not None else 0x5865F2,
     }
     if entry.body:
-        embed["description"] = _wrap_text(entry.body)
+        embed["description"] = _wrap_text(_cut(entry.body, _BODY_MAX))
     if entry.source:
         embed["footer"] = {"text": entry.source}
 
@@ -379,7 +388,7 @@ class DiscordMarkdownTarget(Target):
             title_part = f"[{item.title}]({item.url})" if item.url else item.title
             source_part = f" [{item.source}]" if item.source else ""
             header = f"## {title_part}{source_part}"
-            text = f"{header}\n{item.body}" if item.body else header
+            text = f"{header}\n{_cut(item.body, _BODY_MAX)}" if item.body else header
             await post_text_to_discord(webhook, text, session, wrap=wrap)
 
         return await _push_each(ctx.items, _post_one)
