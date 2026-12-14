@@ -177,12 +177,14 @@ class _GlobalSummarize(BaseModel):
 class _TextTransform(BaseModel):
     """Heuristic regex transforms applied to a single text field (`description`/`title`).
 
-    A flat op-set (no chaining): at least one of `remove` / `extract` / `replace`.
-    `remove` is a raw regex (or list) `re.sub`'d out; `extract` keeps the match;
-    `replace`/`with` is a plain `re.sub`.
+    A flat op-set (no chaining): at least one of `links` / `remove` / `extract` / `replace`.
+    `links` maps a label to a regex whose match (group 1 if captured) is a URL lifted into
+    the item's `meta["links"]`, read before the other ops run; `remove` is a raw regex (or
+    list) `re.sub`'d out; `extract` keeps the match; `replace`/`with` is a plain `re.sub`.
     """
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    links: dict[str, str] | None = None
     remove: Any = None
     extract: str | None = None
     replace: str | None = None
@@ -190,14 +192,15 @@ class _TextTransform(BaseModel):
 
     @model_validator(mode="after")
     def _has_op(self):
-        if not ({"remove", "extract", "replace"} & self.model_fields_set):
-            raise ValueError("no recognized operation key (remove/extract/replace)")
+        if not ({"links", "remove", "extract", "replace"} & self.model_fields_set):
+            raise ValueError("no recognized operation key (links/remove/extract/replace)")
         return self
 
-    @field_validator("remove", "extract", "replace", mode="before")
+    @field_validator("links", "remove", "extract", "replace", mode="before")
     @classmethod
     def _valid_regex(cls, v):
-        for pat in v if isinstance(v, list) else [v]:
+        pats = list(v.values()) if isinstance(v, dict) else v if isinstance(v, list) else [v]
+        for pat in pats:
             if isinstance(pat, str):
                 try:
                     re.compile(pat)

@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 
 from constants import USER_AGENT
 from pipeline import Item, PullResult, Source
-from process.filter_heuristic import apply_regex, url_filtered
+from process.filter_heuristic import apply_regex, regex_links, url_filtered
 
 DEFAULT_ENTRY_MAX_AGE_SECONDS = 7 * 86400
 
@@ -213,6 +213,7 @@ async def get_new_entries(
         )
         body_soup = BeautifulSoup(raw_desc, "html.parser")
         body = body_soup.get_text().strip()
+        links = regex_links(description_transform, body)
         if ignore_description or description_transform:
             _orig_body = body
             body = "" if ignore_description else apply_regex(description_transform, body)
@@ -227,6 +228,7 @@ async def get_new_entries(
         published = datetime(*pt[:6], tzinfo=UTC) if pt else None
 
         title = _entry_title(entry) or "(no title)"
+        links += regex_links(title_transform, title)
         if title_transform:
             _orig_title = title
             title = apply_regex(title_transform, title)
@@ -244,6 +246,7 @@ async def get_new_entries(
                 body=body,
                 image=_entry_image(entry),
                 published=published,
+                meta={"links": links} if links else {},
             )
         )
 

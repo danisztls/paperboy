@@ -13,8 +13,26 @@ def url_filtered(url: str, needles) -> bool:
     return any(n in url for n in needles)
 
 
+def regex_links(cfg, text: str) -> list[dict]:
+    """The `links` op of a `_TextTransform`: `{label: regex}` → `[{url, label}]`, one per match.
+
+    The URL is group 1 if the regex captures, else the whole match; only `http(s)` URLs count.
+    """
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("links"), dict):
+        return []
+    out: list[dict] = []
+    for label, pat in cfg["links"].items():
+        for m in re.finditer(pat, text):
+            url = (m.group(1) if m.lastindex else m.group(0)).strip()
+            if url.startswith(("http://", "https://")):
+                out.append({"url": url, "label": str(label)})
+    return out
+
+
 def apply_regex(cfg, text: str) -> str:
     """Apply a flat `_TextTransform` op-set (`remove` / `extract` / `replace`+`with`) to text.
+
+    `links` is not a text op: `regex_links` reads it from the untransformed text.
 
     `remove` is a raw regex (or list) `re.sub`'d out; `extract` keeps the match (group 1 if
     captured, else group 0); `replace`/`with` is a plain `re.sub`.

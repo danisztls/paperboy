@@ -21,6 +21,9 @@ skip:                       # optional — omit a whole ENTRY
   # livestreams: true      #   (YouTube) drop livestreams / past-stream VODs — one watch-page fetch
   #                        #   per video, fail-open; self-gates to YouTube feeds
 description:                # optional — regex transforms on the description (after HTML-stripping)
+  # links: { Comments: "Comments URL: (\\S+)" }  # label → regex: each match (group 1 if captured)
+  #                        #   becomes a labelled link (the inbox lists it under the message);
+  #                        #   read before the other ops, so `remove` can then drop the line
   # remove: "Points:.*"    #   re.sub each pattern out (str or list of regexes)
   # extract: "\\d+ de \\w+" #  keep only the match (group 1 if captured, else group 0)
   # replace: "Ad:\\s*"     #   re.sub(replace, with, description)
@@ -124,7 +127,8 @@ tasks:
     # skip:                  # optional — omit an ENTRY
     #   url_contains: ["/shorts/", "/live/"]
     # description:           # optional — regex transforms on the description
-    #   remove: ["Points:.*", "# Comments:.*"]
+    #   links: { Comments: "Comments URL: (\\S+)" }
+    #   remove: ["Article URL:.*", "Comments URL:.*", "Points:.*", "# Comments:.*"]
     # title:                # optional — regex transforms on the title
     #   extract: "\\d+ de \\w+"
     # youtube:                   # optional — YouTube-feeds-only scope (overrides global; feeds override this)
