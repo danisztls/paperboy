@@ -2,10 +2,6 @@
 
 ## Inbox
 
-The inbox is every live task's only target; Discord stays a supported target in code.
-
-- [ ] Paused, commented-out tasks in the live config still push to `discord` only: give them an `inbox` target when they're resumed.
-- [ ] Remove the unused Discord webhooks from `secrets.yaml`, and delete the inbox's `test` channel.
 - Decided against: a per-ticker `key` for finance monitor alerts. Replacing a ticker's earlier alert would delete the history of its moves through the day, which is worth keeping.
 
 ## Curation feedback
