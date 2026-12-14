@@ -4,7 +4,7 @@
 """Inbox targets: post to a notification inbox's publish API (`POST <url>/<channel>`).
 
 Each item becomes one message with its link in `links`; a digest becomes one message
-with its most cited sources as `links`. An item's `meta` may carry `priority` and
+titled by its date, its sources cited inline (no `links`: they would repeat the body). An item's `meta` may carry `priority` and
 `level` (overriding the task's), `skip_image` (no `images`), `fields` (shown as the message's `meta`) and `tags`
 (after the task's configured tags and its name).
 The inbox's URL and token come from the task's `inbox` push block, then the global
@@ -138,11 +138,9 @@ def _item_images(item: Item) -> list[dict] | None:
     return images or None
 
 
-def _tags(task: str, inbox: dict, extra=()) -> list[str] | None:
-    """The configured tags, then the task's name, then the item's own: one word each, 10 at most."""
-    words = (
-        "-".join(str(v).split())[:_TAG_LIMIT] for v in (*(inbox.get("tags") or []), task, *extra)
-    )
+def _tags(inbox: dict, *extra) -> list[str] | None:
+    """The configured tags, then `extra` (an item's task name and own tags): one word each, 10 at most."""
+    words = ("-".join(str(v).split())[:_TAG_LIMIT] for v in (*(inbox.get("tags") or []), *extra))
     return list(dict.fromkeys(w for w in words if w))[:_TAGS] or None
 
 
@@ -161,45 +159,40 @@ def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
         "priority": item.meta.get("priority") or inbox.get("priority"),
         "level": item.meta.get("level") or inbox.get("level"),
         "key": message_key(task, item.id),
-        "tags": _tags(task, inbox, item.meta.get("tags") or ()),
+        "tags": _tags(inbox, task, *(item.meta.get("tags") or ())),
         "meta": _item_meta(item),
     }
     return {k: v for k, v in envelope.items() if v is not None}
 
 
+def _citation_links(para: MemoryParagraph, cite_map: dict[int, Citation] | None) -> list[str]:
+    """The paragraph's citations as links, one per URL; a source cited more than once is numbered."""
+    cites = list(
+        {
+            (cit.url or f"#{id_}"): cit
+            for id_ in para.citations
+            if (cit := (cite_map or {}).get(id_))
+        }.values()
+    )
+    totals: dict[str, int] = {}
+    for cit in cites:
+        totals[cit.source] = totals.get(cit.source, 0) + 1
+    seen: dict[str, int] = {}
+    links = []
+    for cit in cites:
+        seen[cit.source] = seen.get(cit.source, 0) + 1
+        label = f"{cit.source} {seen[cit.source]}" if totals[cit.source] > 1 else cit.source
+        links.append(f"[{label}]({cit.url})" if cit.url else f"[{label}]")
+    return links
+
+
 def _render_paragraph(para: MemoryParagraph, cite_map: dict[int, Citation] | None) -> str:
     text = para.text.rstrip()
-    if para.citations and cite_map:
-        links = [
-            f"[{cit.source}]({cit.url})" if cit.url else f"[{cit.source}]"
-            for id_ in para.citations
-            if (cit := cite_map.get(id_))
-        ]
-        if links:
-            text += " " + " ".join(links)
+    if links := _citation_links(para, cite_map):
+        text += " " + " ".join(links)
     if para.section:
         return f"### {para.section}\n\n{text}"
     return text
-
-
-def _digest_links(
-    memory: list[MemoryParagraph], cite_map: dict[int, Citation] | None
-) -> list[dict] | None:
-    """The digest's most cited sources (up to 3), most cited first, as the message's links."""
-    counts: dict[str, int] = {}
-    labels: dict[str, str] = {}
-    for para in memory:
-        for id_ in dict.fromkeys(para.citations):
-            cit = (cite_map or {}).get(id_)
-            if not cit or not cit.url or not cit.url.startswith(("http://", "https://")):
-                continue
-            if len(cit.url) > _URL_LIMIT:
-                continue
-            counts[cit.url] = counts.get(cit.url, 0) + 1
-            labels.setdefault(cit.url, cit.source)
-    top = sorted(counts, key=lambda u: -counts[u])[:_LINKS]
-    links = [{"url": u, "label": _cut(labels[u], _LINK_LABEL_LIMIT)} for u in top]
-    return [{k: v for k, v in link.items() if v} for link in links] or None
 
 
 def _digest_envelope(
@@ -213,11 +206,10 @@ def _digest_envelope(
         return None
     date_str = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
     envelope = {
-        "title": _cut(f"{name} · {date_str}", _TITLE_LIMIT),
+        "title": date_str,
         "body": _cut_bytes("\n\n".join(paragraphs), _BODY_LIMIT),
         "source": _cut(name, _SOURCE_LIMIT),
-        "links": _digest_links(memory, cite_map),
-        "tags": _tags(name, inbox),
+        "tags": _tags(inbox),
         "priority": inbox.get("priority"),
         "level": inbox.get("level"),
     }

@@ -4,6 +4,7 @@
 """Tests for the inbox push targets."""
 
 import json
+import re
 from datetime import UTC, datetime
 
 import aiohttp
@@ -192,8 +193,9 @@ async def test_a_digest_is_one_message_with_its_citations(mock_http):
         )
 
     envelope = _posts(mock_http)[0][0]
-    assert envelope["title"].startswith("world-news · ")
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", envelope["title"])
     assert envelope["source"] == "world-news"
+    assert "tags" not in envelope and "links" not in envelope
     assert (
         envelope["body"]
         == "### Economy\n\nMarkets fell. [Reuters](https://example.org/r)\n\nRates held. [Wire]"
@@ -242,32 +244,22 @@ async def test_an_item_sets_its_own_priority_level_and_fields(mock_http):
     assert "none" not in meta and "list" not in meta
 
 
-async def test_a_digest_links_its_most_cited_sources(mock_http):
+async def test_a_digest_numbers_a_source_cited_twice_in_one_paragraph(mock_http):
     mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
-    memory = [
-        MemoryParagraph(text="A.", citations=[1, 2, 2]),
-        MemoryParagraph(text="B.", citations=[2, 3]),
-        MemoryParagraph(text="C.", citations=[2, 4, 5]),
-        MemoryParagraph(text="D.", citations=[3]),
-    ]
+    memory = [MemoryParagraph(text="A.", citations=[1, 2, 2, 3])]
     cite_map = {
-        1: Citation("One", "https://example.org/1"),
-        2: Citation("Two", "https://example.org/2"),
-        3: Citation("Three", "https://example.org/3"),
-        4: Citation("Four", "https://example.org/4"),
-        5: Citation("Five", None),
+        1: Citation("AP", "https://example.org/1"),
+        2: Citation("AP", "https://example.org/2"),
+        3: Citation("Wire", "https://example.org/3"),
     }
     async with aiohttp.ClientSession() as session:
         await InboxDigestTarget().push(
             PushContext(items=[], memory=memory, cite_map=cite_map), _cfg(), session
         )
 
-    links = _posts(mock_http)[0][0]["links"]
-    assert links[:2] == [
-        {"url": "https://example.org/2", "label": "Two"},
-        {"url": "https://example.org/3", "label": "Three"},
-    ]
-    assert len(links) == 3
+    assert _posts(mock_http)[0][0]["body"] == (
+        "A. [AP 1](https://example.org/1) [AP 2](https://example.org/2) [Wire](https://example.org/3)"
+    )
 
 
 async def test_tags_are_the_configured_ones_the_task_and_the_items_own(mock_http):
@@ -285,7 +277,7 @@ async def test_tags_are_the_configured_ones_the_task_and_the_items_own(mock_http
 
     item_env, digest_env = (p[0] for p in _posts(mock_http))
     assert item_env["tags"] == ["tech", "daily", "world-news", "Vila-Nova", "x" * 32]
-    assert digest_env["tags"] == ["daily", "world-news"]
+    assert digest_env["tags"] == ["daily"]  # the task's name is already the digest's source
 
 
 def test_config_checks_inbox_tags():
