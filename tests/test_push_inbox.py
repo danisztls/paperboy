@@ -14,7 +14,7 @@ from yarl import URL
 from config import validate_config
 from pipeline import Citation, Item, MemoryParagraph, PushContext
 from push.feedback import FEEDBACK_OFFER, SENT_FILE
-from push.inbox import InboxDigestTarget, InboxError, InboxItemTarget, message_key
+from push.inbox import InboxDigestTarget, InboxError, InboxItemTarget, message_key, server
 from tests.conftest import WEBHOOK_URL
 
 INBOX = "https://inbox.example"
@@ -446,3 +446,9 @@ async def test_past_the_image_allowance_the_message_goes_without_images(mock_htt
     first, second = (p[0] for p in _posts(mock_http))
     assert "images" in first and "images" not in second
     assert "posting without them" in caplog.text
+
+
+def test_http_inbox_url_is_upgraded_to_https(caplog):
+    url, token = server({"url": "http://inbox.example/", "token": "inb_x"})
+    assert (url, token) == ("https://inbox.example", "inb_x")
+    assert "https://inbox.example" in caplog.text

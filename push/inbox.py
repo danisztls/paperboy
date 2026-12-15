@@ -10,7 +10,8 @@ the body). A curated task's messages ask for feedback (`push.feedback`). An item
 (a list, or a mapping of inbox tag group to list; after the task's configured tags and its name, which is
 in the group `task`).
 The inbox's URL and token come from the task's `inbox` push block, then the global
-`inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables.
+`inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables. An http:// URL is
+upgraded to https://, with a warning, so the token never crosses the network in the clear.
 """
 
 import asyncio
@@ -55,7 +56,22 @@ def server(global_inbox: dict | None, inbox: dict | None = None) -> tuple[str, s
     inbox, global_inbox = inbox or {}, global_inbox or {}
     url = inbox.get("url") or global_inbox.get("url") or os.environ.get("INBOX_URL", "")
     token = inbox.get("token") or global_inbox.get("token") or os.environ.get("INBOX_TOKEN", "")
-    return url.rstrip("/"), token
+    return _https(url.rstrip("/")), token
+
+
+_warned_http: set[str] = set()
+
+
+def _https(url: str) -> str:
+    """`url` with http:// upgraded to https://: over http the token would cross the network in the
+    clear before the inbox could redirect. Warns once per address."""
+    if url[:7].lower() != "http://":
+        return url
+    upgraded = "https://" + url[7:]
+    if url not in _warned_http:
+        _warned_http.add(url)
+        log.warning("Inbox url %s is http://; using %s instead", url, upgraded)
+    return upgraded
 
 
 def _endpoint(cfg: dict) -> tuple[str, str, str]:
