@@ -6,9 +6,9 @@
 Each item becomes one message with its link in `links`; a digest becomes one message per
 topic, titled by the topic's label, its sources cited inline (no `links`: they would repeat
 the body). Every task's messages ask for feedback (`push.feedback`). An item's `meta` may carry `priority` and
-`level` (overriding the task's), `skip_image` (no `images`), `fields` (shown as the message's `meta`) and `tags`
+`level` (overriding the task's), `skip_image` (no `images`), `fields` (shown as the message's `meta`), `tags`
 (a list, or a mapping of inbox tag group to list; after the task's configured tags and its name, which is
-in the group `task`).
+in the group `task`) and `details` (`pipeline.Detail`s, folded at the bottom after the curate reason as "Why").
 The inbox's URL and token come from the task's `inbox` push block, then the global
 `inbox` block, then the INBOX_URL and INBOX_TOKEN environment variables. An http:// URL is
 upgraded to https://, with a warning, so the token never crosses the network in the clear.
@@ -23,7 +23,7 @@ from datetime import UTC, datetime
 import aiohttp
 
 from config import get_inbox_cfg, task_title
-from pipeline import Citation, Item, MemoryParagraph, PushContext, Target
+from pipeline import Citation, Detail, Item, MemoryParagraph, PushContext, Target
 from push.feedback import FEEDBACK_OFFER, KEY_PREFIX, record_sent
 
 log = logging.getLogger(__name__)
@@ -42,6 +42,9 @@ _TAGS = 10
 _IMAGES = 4
 _ALT_LIMIT = 500
 _TAG_LIMIT = 32
+_DETAILS = 4
+_DETAIL_LABEL_LIMIT = 100
+_DETAILS_TEXT_LIMIT = 32 * 1024  # every section's text together, in bytes of UTF-8
 _FAR_FUTURE = datetime.max.replace(tzinfo=UTC)
 # The inbox takes 60 messages a minute per token; one a second keeps a big batch under it.
 PACE_SECONDS = 1.0
@@ -107,7 +110,7 @@ def _cut(text: str | None, limit: int) -> str | None:
 
 
 def _item_meta(item: Item) -> dict | None:
-    """The inbox's `meta`: a source's `Item.meta["fields"]`, then the curate reason as `why`."""
+    """The inbox's `meta`: a source's `Item.meta["fields"]`, 20 keys at most."""
     meta: dict = {}
     for key, value in (item.meta.get("fields") or {}).items():
         if value is None or isinstance(value, (dict, list, tuple)) or len(meta) >= _META_KEYS:
@@ -117,11 +120,33 @@ def _item_meta(item: Item) -> dict | None:
             if not value:
                 continue
         meta[str(key)[:_META_KEY_LIMIT]] = value
-    if item.filter_reason and item.filter_pass is not False:
-        if len(meta) >= _META_KEYS:
-            meta.pop(next(reversed(meta)))
-        meta["why"] = item.filter_reason.strip()[:_META_TEXT_LIMIT]
     return meta or None
+
+
+def fit_details(details) -> list[dict] | None:
+    """`Detail`s as the inbox's `details`: 4 at most, labels on one line, empty ones dropped,
+    each text cut to what the ones before it left of the 32 KB they share."""
+    out: list[dict] = []
+    left = _DETAILS_TEXT_LIMIT
+    for label, text in details or ():
+        label = _cut(" ".join(str(label).split()), _DETAIL_LABEL_LIMIT)
+        text = str(text or "").rstrip()
+        if not label or not text.strip() or left < 64 or len(out) >= _DETAILS:
+            continue
+        text = _cut_bytes(text, left)
+        left -= len(text.encode())
+        out.append({"label": label, "text": text})
+    return out or None
+
+
+def _item_details(item: Item) -> list[dict] | None:
+    """The curate reason as "Why", then the item's own `meta["details"]`."""
+    why = (
+        [Detail("Why", item.filter_reason)]
+        if item.filter_reason and item.filter_pass is not False
+        else []
+    )
+    return fit_details([*why, *(item.meta.get("details") or ())])
 
 
 def _item_links(item: Item) -> list[dict] | None:
@@ -213,6 +238,7 @@ def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
         "tags": _tags(inbox, task, item.meta.get("tags")),
         "meta": _item_meta(item),
         "feedback": FEEDBACK_OFFER,
+        "details": _item_details(item),
     }
     return {k: v for k, v in envelope.items() if v is not None}
 
@@ -278,6 +304,7 @@ def _topic_envelopes(
             "level": inbox.get("level"),
             "key": message_key(name, ident),
             "feedback": FEEDBACK_OFFER,
+            "details": fit_details(para.details),
         }
         out.append((ident, para, {k: v for k, v in envelope.items() if v is not None}))
     return out
@@ -373,6 +400,7 @@ class InboxItemTarget(Target):
                     "reason": item.filter_reason,
                     "body": envelope.get("body"),
                     "summarized": bool(item.summary),
+                    "details": envelope.get("details"),
                 }
             )
         record_sent(cfg.get("_feedback_dir"), sent)
@@ -415,6 +443,7 @@ class InboxDigestTarget(Target):
                     "title": envelope.get("title"),
                     "text": para.text,
                     "urls": list(dict.fromkeys(c.url for c in cites if c.url)),
+                    "details": envelope.get("details"),
                 }
             )
         record_sent(cfg.get("_feedback_dir"), sent)

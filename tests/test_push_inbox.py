@@ -12,7 +12,7 @@ import pytest
 from yarl import URL
 
 from config import validate_config
-from pipeline import Citation, Item, MemoryParagraph, PushContext
+from pipeline import Citation, Detail, Item, MemoryParagraph, PushContext
 from push.feedback import FEEDBACK_OFFER, SENT_FILE
 from push.inbox import InboxDigestTarget, InboxError, InboxItemTarget, message_key, server
 from tests.conftest import WEBHOOK_URL
@@ -148,8 +148,8 @@ async def test_a_curated_item_carries_its_reason_and_a_url_less_one_is_keyed_by_
         await InboxItemTarget().push(PushContext(items=items), _cfg(), session)
 
     kept, report = (p[0] for p in _posts(mock_http))
-    assert kept["meta"] == {"why": "Cats."}
-    assert "meta" not in report
+    assert "meta" not in kept and kept["details"] == [{"label": "Why", "text": "Cats."}]
+    assert "meta" not in report and "details" not in report
     assert report["key"] == message_key("world-news", "2026-12-14")
 
 
@@ -277,6 +277,7 @@ async def test_every_message_asks_for_feedback_and_logs_what_it_showed(mock_http
         "reason": "why",
         "body": "The summary.",
         "summarized": True,
+        "details": [{"label": "Why", "text": "why"}],
     }
     assert sent[1]["kind"] == "topic" and sent[1]["topic"] == "a"
     assert sent[1]["urls"] == ["https://example.org/ap"]
@@ -320,7 +321,7 @@ async def test_an_item_sets_its_own_priority_level_and_fields(mock_http):
     envelope = _posts(mock_http)[0][0]
     assert envelope["priority"] == 5 and envelope["level"] == "error"
     meta = envelope["meta"]
-    assert len(meta) == 20 and meta["why"] == "Big move." and meta["k0"] == 0
+    assert len(meta) == 20 and meta["k0"] == 0 and meta["k19"] == 19
     assert "none" not in meta and "list" not in meta
 
 
@@ -455,3 +456,39 @@ def test_http_inbox_url_is_upgraded_to_https(caplog):
     url, token = server({"url": "http://inbox.example/", "token": "inb_x"})
     assert (url, token) == ("https://inbox.example", "inb_x")
     assert "https://inbox.example" in caplog.text
+
+
+async def test_details_follow_the_reason_and_fit_the_inbox(mock_http):
+    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
+    big = "x" * (20 * 1024)
+    item = Item(
+        id="1",
+        title="T",
+        source="s",
+        filter_pass=True,
+        filter_reason="Passed.",
+        meta={
+            "details": [
+                Detail("Summary\nof it", "From the feed.  \n"),
+                Detail("Empty", "   "),
+                Detail("Log", big),
+                Detail("Trace", big),
+                Detail("Fifth", "dropped: four at most"),
+            ]
+        },
+    )
+    memory = [
+        MemoryParagraph(text="A.", citations=[], label="A", details=(Detail("Ledger", "New."),))
+    ]
+    async with aiohttp.ClientSession() as session:
+        await InboxItemTarget().push(PushContext(items=[item]), _cfg(), session)
+        await InboxDigestTarget().push(PushContext(items=[], memory=memory), _cfg(), session)
+
+    item_env, topic_env = (p[0] for p in _posts(mock_http))
+    details = item_env["details"]
+    assert [d["label"] for d in details] == ["Why", "Summary of it", "Log", "Trace"]
+    assert details[1]["text"] == "From the feed."
+    assert details[2]["text"] == big
+    assert sum(len(d["text"].encode()) for d in details) <= 32 * 1024
+    assert details[3]["text"].endswith("…")
+    assert topic_env["details"] == [{"label": "Ledger", "text": "New."}]

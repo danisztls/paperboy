@@ -121,16 +121,26 @@ def test_rollups_carry_forward_across_runs():
 
 
 def test_digest_topics_carry_the_ledger_id_they_get():
-    prev = {"ledger": [{"id": "us-iran", "label": "US–Iran", "frequency": 3, "last_seen": "x"}]}
+    prev = {
+        "ledger": [
+            {
+                "id": "us-iran",
+                "label": "US–Iran",
+                "frequency": 3,
+                "first_seen": "2026-12-01T08:00:00+00:00",
+                "last_seen": "2026-12-13T08:00:00+00:00",
+            }
+        ]
+    }
     coverage = [
-        CoverageUpdate(continues="us-iran", label="US–Iran war", state="s", citations=[]),
+        CoverageUpdate(
+            continues="us-iran", label="US–Iran war", state="Talks resumed.", citations=[]
+        ),
         CoverageUpdate(continues="made-up", label="Eleição 2026", state="s", citations=[]),
         CoverageUpdate(continues=None, label="Eleição 2026", state="s", citations=[]),
     ]
     result = CurateResult(items=[], coverage=coverage, cite_map={})
-    _, _, memory, _, _ = _select_passing(
-        result, [], explain=False, ledger_ids=[e["id"] for e in prev["ledger"]]
-    )
+    _, _, memory, _, _ = _select_passing(result, [], explain=False, ledger=prev["ledger"])
     assert [(p.topic, p.label) for p in memory] == [
         ("us-iran", "US–Iran war"),
         ("eleicao-2026", "Eleição 2026"),
@@ -140,3 +150,11 @@ def test_digest_topics_carry_the_ledger_id_they_get():
         e["id"] for e in apply_coverage(prev, coverage, "2026-12-14T00:00:00+00:00")["ledger"]
     }
     assert {p.topic for p in memory} <= ledger_ids
+    # Each topic says what the ledger knew of it before this run.
+    ((label, text),) = memory[0].details
+    assert label == "Ledger"
+    assert text == (
+        "Continues `us-iran`: covered 3 times since 2026-12-01, last on 2026-12-13."
+        "\n\nState now:\nTalks resumed."
+    )
+    assert memory[1].details[0].text.startswith("New topic `eleicao-2026`, first covered now.")

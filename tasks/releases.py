@@ -15,7 +15,9 @@ import logging
 from datetime import UTC, datetime
 
 from config import get_release_cfgs, parse_period, task_title
-from pipeline import Item
+from pipeline import Detail, Item
+from process import length
+from process.details import additions_lines
 from process.releases import summarize_digest, triage
 from pull.release import fetch_releases, selected
 from push.inbox import tag_groups
@@ -48,6 +50,19 @@ def _versions(entries: list[dict]) -> str:
     if len(tags) <= 3:
         return ", ".join(tags)
     return f"{tags[0]} … {tags[-1]} ({len(tags)} releases)"
+
+
+def _changelog(entries: list[dict], spots=None) -> Detail:
+    """The changelog lines a message was written from, under their release's tag: every
+    pending line, or only the (pending index, line index) `spots`."""
+    blocks = []
+    for idx, entry in enumerate(entries):
+        lines = [
+            line for li, line in enumerate(entry["lines"]) if spots is None or (idx, li) in spots
+        ]
+        if lines:
+            blocks.append("\n".join([entry["tag"], *(f"- {line}" for line in lines)]))
+    return Detail("Changelog", "\n\n".join(blocks))
 
 
 def _record_new(rs: dict, releases) -> list[tuple[int, list[str]]]:
@@ -116,7 +131,13 @@ async def _urgent_items(
         cfg = cfg_by_repo[u.repo]
         spots = [ids[i] for i in u.line_ids]
         drop.update(spots)
-        entry = repos[u.repo]["pending"][max(idx for _, idx, _ in spots)]
+        pending = repos[u.repo]["pending"]
+        entry = pending[max(idx for _, idx, _ in spots)]
+        details = [_changelog(pending, {(idx, li) for r, idx, li in spots if r == u.repo})]
+        if extra := additions_lines(
+            [a.model_dump() for a in u.additions], length.RELEASE_URGENT.floor
+        ):
+            details.append(Detail("Length", "\n".join(extra)))
         items.append(
             Item(
                 id=f"{name}:{u.repo}:{entry['tag']}",
@@ -129,6 +150,7 @@ async def _urgent_items(
                     "priority": URGENT_PRIORITY,
                     "level": {"name": "urgent", "tone": "warning", "icon": "package"},
                     "tags": _tags(cfg),
+                    "details": details,
                 },
             )
         )
@@ -176,6 +198,7 @@ async def _digest_items(
                 "heading": True,
                 "repo": repo,
                 "tags": _tags(cfg),
+                "details": [_changelog(entries)] if lines else [],
                 **{k: inbox[k] for k in ("priority", "level") if inbox.get(k)},
             },
         )

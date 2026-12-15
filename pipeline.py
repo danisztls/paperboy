@@ -18,6 +18,16 @@ class Citation(NamedTuple):
     url: str | None
 
 
+class Detail(NamedTuple):
+    """A labelled section of plain text kept for a closer look, such as why a message was sent.
+
+    Carried in `Item.meta["details"]` and `MemoryParagraph.details`; only the inbox shows them,
+    folded at the bottom of the message."""
+
+    label: str
+    text: str
+
+
 class MemoryParagraph(NamedTuple):
     """One paragraph of the memory briefing with its supporting citation IDs."""
 
@@ -26,6 +36,7 @@ class MemoryParagraph(NamedTuple):
     section: str | None = None  # thematic heading; set only on the first para of a group
     topic: str | None = None  # coverage-ledger topic id (feed_state.topic_id)
     label: str | None = None  # the topic's label, its inbox message title
+    details: tuple[Detail, ...] = ()  # why the topic was briefed (its ledger history)
 
 
 class CoverageUpdate(NamedTuple):

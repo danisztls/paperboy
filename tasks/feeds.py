@@ -18,7 +18,15 @@ from config import (
     task_kind,
 )
 from config.scope import layer_dict, resolve_scoped
-from pipeline import Citation, CoverageUpdate, CurateResult, Item, MemoryParagraph, PushContext
+from pipeline import (
+    Citation,
+    CoverageUpdate,
+    CurateResult,
+    Detail,
+    Item,
+    MemoryParagraph,
+    PushContext,
+)
 from process.curate import curate_items
 from process.length import lead
 from process.summarize import summarize_items
@@ -209,12 +217,25 @@ async def _summarize_stage(
     return [by_id.get(it.id, it) for it in all_new_items]
 
 
+def _ledger_detail(tid: str, update: CoverageUpdate, entry: dict | None) -> Detail:
+    """What the ledger knew of a digest topic before this run, and its state after."""
+    if entry is None:
+        head = f"New topic `{tid}`, first covered now."
+    else:
+        times = entry.get("frequency", 0)
+        head = (
+            f"Continues `{tid}`: covered {times} time{'s' if times != 1 else ''} since "
+            f"{str(entry.get('first_seen', '?'))[:10]}, last on {str(entry.get('last_seen', '?'))[:10]}."
+        )
+    return Detail("Ledger", f"{head}\n\nState now:\n{update.state.strip()}")
+
+
 def _select_passing(
     curate_result: CurateResult | None,
     all_new_items: list[Item],
     *,
     explain: bool,
-    ledger_ids: Iterable[str] = (),
+    ledger: Iterable[dict] = (),
 ) -> tuple[
     list[Item],
     list[Item],
@@ -225,8 +246,9 @@ def _select_passing(
     """Pick items to post and substitute body text. Returns
     (passing, all_annotated, memory_paragraphs, cite_map, coverage). The digest briefing
     (memory_paragraphs) is derived from this run's coverage updates, one paragraph per
-    topic, each carrying the ledger id `apply_coverage` will give it (`ledger_ids` are the
-    active ledger's)."""
+    topic, each carrying the ledger id `apply_coverage` will give it (`ledger` is the active
+    ledger, before this run) and a "Ledger" detail: whether the topic is new, and if not, its
+    history and full latest state."""
     if curate_result is not None:
         passing = [it for it in curate_result.items if it.filter_pass is not False]
         if explain:
@@ -238,7 +260,8 @@ def _select_passing(
             passing = [dc_replace(it, body=it.summary or lead(it.body)) for it in passing]
         memory_paragraphs = None
         if curate_result.coverage:
-            known = set(ledger_ids)
+            entries = {e["id"]: e for e in ledger if e.get("id")}
+            known = set(entries)
             memory_paragraphs = []
             for c in curate_result.coverage:
                 tid = topic_id(c, known)
@@ -250,6 +273,7 @@ def _select_passing(
                         section=c.section,
                         topic=tid,
                         label=c.label,
+                        details=(_ledger_detail(tid, c, entries.get(tid)),),
                     )
                 )
         return (
@@ -324,7 +348,7 @@ async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dic
             curate_result,
             all_new_items,
             explain=explain,
-            ledger_ids=(e["id"] for e in prev_coverage.get("ledger", [])),
+            ledger=prev_coverage.get("ledger", []),
         )
 
         ctx.record_push(len(passing))

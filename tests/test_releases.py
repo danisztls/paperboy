@@ -11,7 +11,7 @@ import pytest
 from yarl import URL
 
 from config import validate_config
-from process.length import BudgetedText
+from process.length import Addition, BudgetedText
 from process.releases import Triage, UrgentRepo
 from pull.release import changelog_lines
 from tasks import process_releases_task
@@ -282,8 +282,35 @@ async def test_digest_one_inbox_message_per_repo_with_tags(mock_http):
     first = sent[0]
     assert first["title"] == "Widget · v2"
     assert first["tags"] == {"task": ["releases"], "topic": ["web"], "project": ["widget"]}
+    assert first["details"] == [{"label": "Changelog", "text": "v2\n- A"}]
     assert any("Only breaking changes." in c["instructions"] for c in llm.structured_calls)
     # Widget went out, gadget was refused: only gadget stays pending, the clock waits.
     repos = out[NAME]["repos"]
     assert repos[REPO]["pending"] == [] and repos[OTHER]["pending"][0]["tag"] == "v9"
     assert out[NAME]["last_digest"].startswith("2020")
+
+
+async def test_an_urgent_inbox_message_keeps_the_lines_it_was_flagged_for(mock_http):
+    cfg = {
+        "name": NAME,
+        "pull": [{"release": {"repo": REPO, "name": "Widget"}}],
+        "push": [{"inbox": {"channel": "releases", "url": INBOX, "token": "t"}}],
+    }
+    prev = {
+        "last_digest": "2099-01-01T00:00:00+00:00",
+        "repos": {REPO: {"tags": ["v1"], "keys": [], "pending": []}},
+    }
+    mock_http.get(API, payload=[_rel("v2", BODY_2, day=2)])
+    mock_http.post(f"{INBOX}/releases", payload={"id": "1"}, status=200)
+    llm = FakeLLMAdapter()
+    past = [Addition(sentence="Upgrade now.", adds="What to do.")]
+    llm.queue_structured(
+        Triage(urgent=[UrgentRepo(repo=REPO, line_ids=[2], summary="CVE.", additions=past)])
+    )
+    async with aiohttp.ClientSession() as session:
+        await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
+    (sent,) = [c.kwargs["json"] for c in mock_http.requests[("POST", URL(f"{INBOX}/releases"))]]
+    changelog, extra = sent["details"]
+    assert changelog["label"] == "Changelog" and changelog["text"].startswith("v2\n- ")
+    assert "CVE-2026-1" in changelog["text"] and changelog["text"].count("\n- ") == 1
+    assert extra["label"] == "Length" and "- Upgrade now.\n  adds: What to do." in extra["text"]
