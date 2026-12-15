@@ -4,17 +4,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A personal notifier that posts to Discord webhooks on a cron schedule. Supported task types:
+A personal notifier that posts to a notification inbox (and, for small use cases, Discord webhooks) on a cron schedule. Supported task types:
 
-- **RSS** — polls feeds, posts new entries as Discord embeds, tracks seen entries. A `youtube` pull item is sugar over `feed` (`config.get_feeds` builds the `videos.xml?channel_id=<id>` URL from `channel_id`); everything downstream treats it as a feed.
-- **Digest** — like RSS but all passing entries are collected into one briefing paragraph per topic: posted to Discord as a single text message (splits on 2000-char limit), to the inbox as one message per topic. No OG image fetching. Uses `[Title](<url>)` to suppress Discord link previews.
+- **RSS** — polls feeds, posts each new entry as its own message, tracks seen entries. A `youtube` pull item is sugar over `feed` (`config.get_feeds` builds the `videos.xml?channel_id=<id>` URL from `channel_id`); everything downstream treats it as a feed.
+- **Digest** — like RSS but all passing entries are collected into one briefing paragraph per topic: posted to the inbox as one message per topic, to Discord as a single text message (split on its 2000-char limit, `[Title](<url>)` to suppress link previews). No OG image fetching.
 - **Real-estate** — structured listings from real-estate portals. vasco's `realestate` adapter fetches (HTTP-first, auto-escalating to Camoufox browser on bot-blocked sites) and parses the source portal (vivareal) into normalized listing dicts; paperboy maps those to `Item`s and applies its own policy (`min_area_per_room`, `max_items`, dedup).
 - **Research** — an agentic loop over vasco's real search + `fetch`/`extract` (via vascod): the LLM searches, reads promising pages, then synthesizes a cited plain-text answer. DeepSeek primary, Gemini fallback. No provider `web_search`.
 - **Weather** — fetches the daily forecast from Open-Meteo (no API key) and posts a `wttr.in`-style text report. `kind: smart` switches to a signal-only variant gated by σ-based anomaly thresholds against climate normals + past 7 days.
 - **Releases** — GitHub releases (`pull: - release: {repo}`, read from the REST API). Release notes are broken into changelog lines keyed by pull request, so cumulative notes report each change once. Each run keeps the new lines as pending and posts the ones an LLM triage flags as urgent right away; on the `releases.digest` cadence everything pending is summarized into one message per repo, tagged by the repo's `inbox.tags` and its name (inbox group `project`).
 - **Finance** — pulls quotes from yfinance (sync lib wrapped in `asyncio.to_thread`). Detected by `pull` containing a `finance` item with exactly one of three sub-keys: `report` (periodic snapshot), `monitor` (intraday alerts on deltas + price-band crossings) or `macro` (a country's policy rate, inflation and market expectations from open central-bank/statistics APIs, `pull/macro.py`; `br` from BCB and IBGE, `us` from FRED with the global `fred.api_key`). User writes yfinance symbols verbatim (no alias map).
 
-Each task can push to any combination of targets. Supported targets: `discord` (webhook), `inbox` (a notification inbox's publish API, see `push/CLAUDE.md`), `file` (local markdown or JSONL file — extension decides). A task needs `discord` or `inbox`; the first of those listed in its `push` block is the **primary** (its failures are retried next run), every other target is best effort and only receives what the primary delivered (`tasks/delivery.py`).
+Each task can push to any combination of targets. Supported targets: `inbox` (a notification inbox's publish API, see `push/CLAUDE.md`; the main target), `discord` (webhook; an adapter for small use cases), `file` (local markdown or JSONL file — extension decides). A task needs `inbox` or `discord`; the first of those listed in its `push` block is the **primary** (its failures are retried next run), every other target is best effort and only receives what the primary delivered (`tasks/delivery.py`).
 
 Intended to be run on a cron, not as a long-lived process.
 
@@ -79,7 +79,7 @@ Each has its own `CLAUDE.md` with details:
 
 - [`tasks/CLAUDE.md`](tasks/CLAUDE.md) — task orchestration: `process_*_task` per kind, `RunContext`, due checks
 - [`pull/CLAUDE.md`](pull/CLAUDE.md) — source implementations (RSS, research, realestate, weather, finance)
-- [`push/CLAUDE.md`](push/CLAUDE.md) — Discord + file target implementations
+- [`push/CLAUDE.md`](push/CLAUDE.md) — inbox, Discord and file target implementations
 - [`process/CLAUDE.md`](process/CLAUDE.md) — curate (LLM), summarize (LLM), filter_heuristic (regex), vascod client
 - [`providers/llm/CLAUDE.md`](providers/llm/CLAUDE.md) — provider adapters, `ModelHandle`, `ModelSpec` capability registry
 - [`state/CLAUDE.md`](state/CLAUDE.md) — state I/O and schema migrations
@@ -179,7 +179,7 @@ Any change that adds, removes, or renames a config key must also update the corr
 - Pushing goes through `tasks.delivery.deliver` for every task kind — don't call targets from a processor. Only the primary target's failures may hold back state; a secondary failure is logged and dropped so it can never cause the primary to re-post.
 - A task's `name` is its lowercase id: the state key, the eval-trace folder, `--task`, the inbox `task` tag and message keys. What a message's header shows is `pretty_name` (any case and symbols), falling back to `name` (`config.task_title`); feed items are headed by their feed's name instead. Renaming a task means moving its state key; changing `pretty_name` doesn't.
 - Errors posting one entry must not kill the run — `main.py` catches per-task exceptions, the gather uses `return_exceptions=True`.
-- Keep the 2-second sleep between posts in the same task (Discord webhook rate limits).
+- Targets are adapters: `Item`, `MemoryParagraph` and `PushContext` carry structured content, and each target renders it to its own format and limits (the inbox one message per item or digest topic, Discord embeds or text split at 2000 chars). Keep anything a single target needs inside that target's module. Each target paces its own posts: the inbox `PACE_SECONDS` apart, Discord 2 seconds (webhook rate limits).
 - Don't add a sync HTTP path; feed fetching runs concurrently via the shared aiohttp session. Article content extraction (summarize step) is handled by `vascod` (the resident vasco daemon, sibling project) over a UNIX socket — paperboy is a thin client (`process/_vasco.py`), **not** a vasco library importer. vascod must be running (`systemctl --user status vascod.service`); a failed fetch returns `None` and the item is skipped this run. See `process/CLAUDE.md`.
 - Only update `last_run` on a successful feed fetch. A `None` from `Source.pull()` must short-circuit the state write so a transiently broken feed retries on the next cron tick rather than waiting `period` hours.
 - LLM curate failures retry once after 10s; on second failure all items are treated as passing (fail-open).
