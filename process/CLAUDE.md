@@ -45,7 +45,7 @@ The daemon runs the same `mode="auto"` pipeline (HTTP-first, escalating to the s
 ## `summarize.py` — LLM summarization
 
 - `summarize_items(items, cfg_by_id, handle, ...)` — the batch stage over `Item`s: fetches article content concurrently via `_vasco.fetch_content` (falling back to the feed body), calls `summarize_entry` per item, dedups by URL, fills `Item.image` from the article's og:image when the item had none, and records each call to the collector. `cfg_by_id` maps item id → (language, instructions); `languages_by_id` maps item id → preferred transcript languages for the vascod fetch. The summary language is independent: `language` unset still mirrors whatever transcript language was fetched.
-- `summarize_entry(title, body, adapter, ...)` summarizes a feed entry.
+- `summarize_entry(title, body, adapter, ...)` summarizes a feed entry. Its length is a floor and a ceiling, not one cap (`length_directive`, `SUMMARY_FLOOR` 600 / `SUMMARY_CEILING` 1600 characters): the model aims for the floor and may go past it only for sentences that each add something the reader would otherwise miss, since a single cap reads as a target and every summary swells toward it. Each target still cuts to its own limits (Discord's embed body to 512).
 - `summarize_transcript(title, transcript, adapter, ...)` summarizes a YouTube transcript.
 - `run_summarize(url, adapter, model, language)` — CLI `--summarize` entry point. Fetches via `_vasco`, routes YouTube vs article, prints summary.
 - `run_get_content(url)` — CLI `--get-content` entry point. Fetches via `_vasco`, prints extracted text.

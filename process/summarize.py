@@ -14,6 +14,21 @@ from providers.llm.base import LLMAdapter, ModelHandle
 
 log = logging.getLogger(__name__)
 
+# Summary length is a floor the model aims for and a ceiling it may reach, not one fixed cap:
+# a single cap reads as a target, so every summary swells toward it.
+SUMMARY_FLOOR = 600  # characters
+SUMMARY_CEILING = 1600
+
+
+def length_directive(floor: int = SUMMARY_FLOOR, ceiling: int = SUMMARY_CEILING) -> str:
+    """Aim for `floor`; go past it, up to `ceiling`, only for what earns its place."""
+    return (
+        f"Aim for about {floor} characters. You may go past that, up to {ceiling}, only when "
+        f"each sentence beyond {floor} adds something the reader would otherwise miss: a figure, "
+        "a consequence, a condition, who or when. Never to restate, add background or hedge. "
+        "If you cannot say what a sentence adds, leave it out."
+    )
+
 
 async def summarize_entry(
     title: str,
@@ -31,7 +46,7 @@ async def summarize_entry(
         f"You are a precise, concise summarizer. {lang_directive}"
         "Given the title and description of a news article or feed entry, write a brief summary "
         "covering the main point and key details. No filler phrases. "
-        "Keep the summary under 1024 characters."
+        f"{length_directive()}"
     )
     combined = f"{base_instructions} {instructions}" if instructions else base_instructions
     input_text = f"Title: {title}\n\nDescription:\n{description}"
