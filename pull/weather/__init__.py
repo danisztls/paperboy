@@ -91,7 +91,11 @@ class WeatherSource(Source):
                 if anomalous:
                     # An unusual day ahead: worth a heads-up, unlike the routine report.
                     meta = {
-                        "level": {"name": "unusual", "tone": "warning", "icon": "cloud-alert"},
+                        "level": {
+                            "name": "unusual",
+                            "tone": "warning",
+                            "icon": "cloud-exclamation-point",
+                        },
                         "priority": 3,
                     }
             else:
