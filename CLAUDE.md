@@ -48,7 +48,7 @@ Commit when a change is done, without waiting to be asked, and commit atomically
 
 Config is read from `$XDG_CONFIG_HOME/paperboy/config.yaml` (default `~/.config/paperboy/config.yaml`) and state is written to `$XDG_DATA_HOME/paperboy/state.json` (default `~/.local/share/paperboy/state.json`). Both paths can be overridden: pass `--config` and/or `--state`. Copy `config/config.yaml.template` and fill in webhook URLs and feed URLs. Tasks can be split across files with a top-level `include:` (e.g. `include: tasks/*.yaml`, one task list per file, relative to the config's directory); see `config/CLAUDE.md`.
 
-Logs are written to `<state_dir>/logs/<timestamp>.log` on every run. With `inbox.ops_channel` set, the ERROR lines of a run are also posted to the inbox as one message (`push/ops.py`).
+Logs are written to `<state_dir>/logs/<timestamp>.log` on every run. With `inbox.ops_channel` set, the ERROR lines of a run are also posted to the inbox as one message, with each error's traceback and the lines logged before it as details (`push/ops.py`).
 
 Feedback (like/dislike and a note on every task's inbox messages) is collected at the start of every run into `<state_dir>/feedback/answers.jsonl`, joined with what paperboy logged when posting (`feedback/sent.jsonl`), one answer per message. It's a to-do list: an answer is deleted once acted on (the read cursor lives apart, in `feedback/cursor.json`). Nothing in the code uses it yet (`push/CLAUDE.md`, `TODO.md`).
 

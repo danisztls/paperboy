@@ -23,7 +23,7 @@ Collection only: nothing reads the answers yet (ideas in `TODO.md`). The inbox s
 
 ## `ops.py` — the run's own errors
 
-`ErrorBuffer` is a logging handler `main._async_main` puts on the root logger for the task run (gather through `merge_task_results`, so task crashes count). `report_errors(session, config, buffer, run_label)` then posts every ERROR record as one `level: error` message, `paperboy: N errors · <run time>` tagged `paperboy` in the group `project` (as releases tag a repo), to the global `inbox.ops_channel` (first 50 lines, first line of each message). Nothing is sent without errors or an ops channel; a failure to report only warns.
+`ErrorBuffer` is a logging handler `main._async_main` puts on the root logger for the task run (gather through `merge_task_results`, so task crashes count). It sees every record that reaches the root's handlers and keeps the last 20; each ERROR takes those with it (and the count starts again) along with its whole text and traceback. `report_errors(session, config, buffer, run_label, log_path)` then posts every ERROR record as one `level: error` message, `paperboy: N errors · <run time>` tagged `paperboy` in the group `project` (as releases tag a repo), to the global `inbox.ops_channel` (first 50 errors, the first line of each in the body). Its details are "Errors in full" (messages and tracebacks), "Logged before each" (the lines kept before each error) and "Run log" (the run's log file, `logsetup.add_file_handler`'s path). Nothing is sent without errors or an ops channel; a failure to report only warns.
 
 ## `discord.py` — Discord webhook targets
 

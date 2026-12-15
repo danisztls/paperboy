@@ -94,10 +94,12 @@ def setup(verbose: bool = False) -> None:
             logging.getLogger(name).setLevel(logging.DEBUG)
 
 
-def add_file_handler(logs_dir: pathlib.Path, ts: datetime) -> None:
-    """Attach the per-run DEBUG file log under `logs_dir`."""
+def add_file_handler(logs_dir: pathlib.Path, ts: datetime) -> pathlib.Path:
+    """Attach the per-run DEBUG file log under `logs_dir`. Returns its path."""
     logs_dir.mkdir(parents=True, exist_ok=True)
     stamp = ts.strftime("%Y-%m-%dT%H-%M-%S")
-    handler = logging.FileHandler(logs_dir / f"{stamp}.log", encoding="utf-8")
+    path = logs_dir / f"{stamp}.log"
+    handler = logging.FileHandler(path, encoding="utf-8")
     handler.setFormatter(_FILE_FORMAT)
     logging.getLogger().addHandler(handler)
+    return path

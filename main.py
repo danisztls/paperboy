@@ -207,7 +207,7 @@ async def _async_main(args: argparse.Namespace) -> None:
     _lock_fd = _acquire_lock()  # held for the lifetime of the run
 
     run_local = datetime.now(UTC).replace(microsecond=0).astimezone()
-    logsetup.add_file_handler(state_path.parent / "logs", run_local)
+    log_path = logsetup.add_file_handler(state_path.parent / "logs", run_local)
 
     log.info("Config: %s", config_path)
     log.info("State:  %s", state_path)
@@ -305,7 +305,7 @@ async def _async_main(args: argparse.Namespace) -> None:
 
         save_state(state_path, state)
         log.info("Done. State saved to %s", state_path)
-        await report_errors(session, config, errors, run_local.strftime("%Y-%m-%d %H:%M"))
+        await report_errors(session, config, errors, run_local.strftime("%Y-%m-%d %H:%M"), log_path)
 
 
 # --- One-shot CLI modes ---
