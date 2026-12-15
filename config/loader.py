@@ -26,13 +26,18 @@ def _make_secret_loader(secrets: dict | None, secrets_path: pathlib.Path) -> typ
     return _SecretLoader
 
 
+def _is_json(path: pathlib.Path) -> bool:
+    """JSON only by a `.json` suffix; anything else is YAML (`config.yaml.template` included)."""
+    return path.suffix == ".json"
+
+
 def _parse(path: pathlib.Path, secrets_loader: type | None):
     text = path.read_text()
-    if path.suffix in (".yaml", ".yml"):
-        import yaml
+    if _is_json(path):
+        return json.loads(text)
+    import yaml
 
-        return yaml.load(text, Loader=secrets_loader or yaml.SafeLoader)
-    return json.loads(text)
+    return yaml.load(text, Loader=secrets_loader or yaml.SafeLoader)
 
 
 def _included_tasks(patterns, base: pathlib.Path, secrets_loader: type | None) -> list:
@@ -67,7 +72,7 @@ def _included_tasks(patterns, base: pathlib.Path, secrets_loader: type | None) -
 def load_config(path: pathlib.Path) -> dict:
     """Read the config; tasks from the files named by a top-level `include:` follow its own."""
     secrets_loader = None
-    if path.suffix in (".yaml", ".yml"):
+    if not _is_json(path):
         import yaml
 
         secrets_path = path.parent / "secrets.yaml"

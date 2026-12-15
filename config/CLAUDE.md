@@ -4,7 +4,7 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 
 ## `loader.py`
 
-- `load_config(path)` — reads YAML or JSON; YAML supports `!secret <key>` resolved against a sibling `secrets.yaml`.
+- `load_config(path)` — reads JSON when the file ends in `.json`, YAML otherwise (so `config.yaml.template` loads as written); YAML supports `!secret <key>` resolved against a sibling `secrets.yaml`.
 - A top-level `include:` (a path or list of paths, globs allowed, relative to the config's directory) is consumed here, not by the schema: each matched file is a plain list of tasks (same `!secret` loader), appended after the inline `tasks:` in pattern order, each glob's matches sorted. A literal path that doesn't exist, or a file that isn't a list, raises `ValueError`. The key is popped, so `_Config` never sees it.
 
 ## `values.py` — primitives and raw-dict accessors

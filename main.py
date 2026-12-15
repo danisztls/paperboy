@@ -96,7 +96,13 @@ def _acquire_lock() -> int:
 
 
 def _load_valid_config(config_path: pathlib.Path) -> dict:
-    config = load_config(config_path)
+    import yaml
+
+    try:
+        config = load_config(config_path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        log.error("Config error: %s: %s", config_path, exc)
+        sys.exit(1)
     errors = validate_config(config)
     if errors:
         for err in errors:
