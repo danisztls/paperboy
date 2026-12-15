@@ -395,6 +395,7 @@ async def test_monitor_inbox_message_names_the_alerts_and_a_band_exit_is_louder(
     # AAPL fell and NVDA rose out of its band.
     assert envelope["level"] == {"name": "out of band", "tone": "warning", "icon": "arrow-up-down"}
     assert envelope["tags"] == {"task": ["test-finance-monitor"], "ticker": ["AAPL", "NVDA"]}
+    assert envelope["source"] == "test-finance-monitor"  # the header is the task's name
     assert "meta" not in envelope  # the body already carries each price
     assert envelope["body"].startswith("### AAPL")  # the title is the heading, not repeated
 

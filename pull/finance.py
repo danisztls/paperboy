@@ -339,7 +339,7 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
     item = Item(
         id=now_local.date().isoformat(),
         title=f"📊 {_header_date(now_local)}",
-        source="finance",
+        source=task_name,
         body=_format_report(quotes),
         # A body-only target (Discord text) puts the title on top as the heading.
         meta={"heading": True, "tags": {"ticker": [t for t, q in quotes.items() if q]}},
@@ -351,7 +351,7 @@ _REGION_NAMES = {"br": "Brazil", "us": "United States"}
 
 
 async def _pull_macro(
-    regions: list[str], session: aiohttp.ClientSession, keys: dict
+    regions: list[str], session: aiohttp.ClientSession, keys: dict, task_name: str = "finance"
 ) -> PullResult | None:
     """One report per region (`pull/macro.py`); None when every region failed."""
     from pull import macro
@@ -367,7 +367,7 @@ async def _pull_macro(
             Item(
                 id=f"{region}:{now_local.date().isoformat()}",
                 title=f"🏦 {_REGION_NAMES.get(region, region.upper())} · {_header_date(now_local)}",
-                source="finance",
+                source=task_name,
                 body=body,
                 meta={"heading": True},
             )
@@ -524,7 +524,7 @@ async def _pull_monitor(
             Item(
                 id=now.replace(microsecond=0).isoformat(),
                 title=_monitor_title(alerts),
-                source="finance-monitor",
+                source=task_name,
                 body=_format_monitor(alerts),
                 meta=meta,
             )
@@ -554,7 +554,7 @@ class FinanceSource(Source):
         if "report" in cfg:
             return await _pull_report(cfg["report"], task_name)
         if "macro" in cfg:
-            return await _pull_macro(list(cfg["macro"]), session, cfg.get("_keys") or {})
+            return await _pull_macro(list(cfg["macro"]), session, cfg.get("_keys") or {}, task_name)
         if "monitor" in cfg:
             state_tickers = cfg.get("_state_tickers", {})
             last_run = cfg.get("_last_run")

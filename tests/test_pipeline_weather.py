@@ -8,7 +8,7 @@ from datetime import date
 
 import aiohttp
 
-from pull.weather import build_url
+from pull.weather import WeatherSource, build_url
 from tasks import process_weather_task
 from tests.conftest import WEBHOOK_URL, make_ctx
 
@@ -114,6 +114,17 @@ async def test_weather_happy_path(mock_http):
     assert "**11h**:" in body
     assert "💨" in body
     assert "·" in body
+
+
+async def test_weather_item_source_is_the_task_name(mock_http):
+    cfg = make_weather_cfg(name="Weather")
+    weather_cfg = {**cfg["pull"][0]["weather"], "_task_name": "Weather"}
+    mock_http.get(build_url(weather_cfg), payload=make_payload(date.today().isoformat()))
+
+    async with aiohttp.ClientSession() as session:
+        result = await WeatherSource().pull(weather_cfg, set(), session)
+
+    assert result.new_items[0].source == "Weather"
 
 
 async def test_weather_api_failure(mock_http):

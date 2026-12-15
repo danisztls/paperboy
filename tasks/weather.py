@@ -21,6 +21,7 @@ async def process_weather_task(task_cfg: dict, state: dict, ctx: RunContext) -> 
     name = task_cfg["name"]
     with ctx.capture_task(name, "weather"):
         weather_cfg = dict(get_weather_cfg(task_cfg))
+        weather_cfg["_task_name"] = name
 
         fresh_climate: dict | None = None
         if weather_cfg.get("kind") == "smart":
