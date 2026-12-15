@@ -76,6 +76,8 @@ def _render_summarize(console, call: LLMCall) -> None:
 
     summary = call.response or "(none)"
     content = f"[dim]{escape(call.item_url or '')}[/dim]\n\n{escape(summary)}"
+    for a in call.additions or []:
+        content += f"\n\n[cyan]+[/cyan] {escape(a.get('sentence', ''))}\n  [dim]adds: {escape(a.get('adds', ''))}[/dim]"
     console.print(
         Panel(
             content,

@@ -20,8 +20,12 @@ Between-pull-and-push processing stages.
 ## `releases.py` — releases task LLM steps
 
 - `triage(groups, handle, criteria=)` — one `complete_structured` call (`Triage`: per repo the urgent `line_ids` and a summary) over this run's new lines, numbered across repos. `DEFAULT_URGENT` criteria unless `releases.urgent` is a string. Ids not offered for that repo are dropped; a failed call flags nothing (fail toward the digest).
-- `summarize_digest(project, lines, handle, instructions=)` — one `complete` per repo: a Markdown summary of its pending lines, breaking changes first. `None` on failure (the task then lists the raw lines).
+- `summarize_digest(project, lines, handle, instructions=)` — one `complete_structured` per repo (`length.BudgetedText`, budget `length.RELEASE_DIGEST`; `additions` to the eval log): a Markdown summary of its pending lines, breaking changes first. `None` on failure (the task then lists the raw lines).
 - Both record to the collector as `summarize` calls (item id `<task>:triage` / `<task>:<project>`); both use the global summarize model.
+
+## `length.py` — length budgets for LLM-written text
+
+A single length cap reads as a target, so every text swells toward it. Instead a `Budget(floor, ceiling)` in characters: `directive(budget, field)` tells the model to aim for the floor and go past it, up to the ceiling, only for sentences that each add something the reader would otherwise miss, listing each such sentence in `additions` (`Addition(sentence, adds)`) with what it adds. `additions` never reaches the reader; it is kept in the eval log (`additions_record`, None when the text stayed within its floor) so the extra length can be judged. Budgets: `SUMMARY` (600/1600, feed summaries), `RELEASE_URGENT` (300/800, the triage's `UrgentRepo.summary`, whose `additions` ride in the triage's logged JSON), `RELEASE_DIGEST` (500/1500). `BudgetedText` (`text` + `additions`) is the structured answer for a call that writes one text.
 
 ## `filter_heuristic.py` — regex-based filters
 
@@ -45,7 +49,7 @@ The daemon runs the same `mode="auto"` pipeline (HTTP-first, escalating to the s
 ## `summarize.py` — LLM summarization
 
 - `summarize_items(items, cfg_by_id, handle, ...)` — the batch stage over `Item`s: fetches article content concurrently via `_vasco.fetch_content` (falling back to the feed body), calls `summarize_entry` per item, dedups by URL, fills `Item.image` from the article's og:image when the item had none, and records each call to the collector. `cfg_by_id` maps item id → (language, instructions); `languages_by_id` maps item id → preferred transcript languages for the vascod fetch. The summary language is independent: `language` unset still mirrors whatever transcript language was fetched.
-- `summarize_entry(title, body, adapter, ...)` summarizes a feed entry. Its length is a floor and a ceiling, not one cap (`length_directive`, `SUMMARY_FLOOR` 600 / `SUMMARY_CEILING` 1600 characters): the model aims for the floor and may go past it only for sentences that each add something the reader would otherwise miss, since a single cap reads as a target and every summary swells toward it. Each target still cuts to its own limits (Discord's embed body to 512).
+- `summarize_entry(title, body, adapter, ...)` summarizes a feed entry. One `complete_structured` call returning `length.BudgetedText` under the `length.SUMMARY` budget; the reader gets `text`, the eval log its `additions`.
 - `summarize_transcript(title, transcript, adapter, ...)` summarizes a YouTube transcript.
 - `run_summarize(url, adapter, model, language)` — CLI `--summarize` entry point. Fetches via `_vasco`, routes YouTube vs article, prints summary.
 - `run_get_content(url)` — CLI `--get-content` entry point. Fetches via `_vasco`, prints extracted text.

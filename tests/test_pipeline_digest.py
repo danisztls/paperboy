@@ -7,6 +7,7 @@ import json
 
 import aiohttp
 
+from process.length import BudgetedText
 from tasks import process_feed_task
 from tests.conftest import load_fixture, make_ctx, make_curate_cfg
 
@@ -27,8 +28,8 @@ async def test_digest_cite_map(mock_http, fake_adapter, tmp_path):
 
     # 2 summarize responses (one per item, concurrent so order doesn't matter)
     # + 1 filter response with two structured memory paragraphs.
-    fake_adapter.queue_text("Summary of the first article.")
-    fake_adapter.queue_text("Summary of the second article.")
+    fake_adapter.queue_structured(BudgetedText(text="Summary of the first article."))
+    fake_adapter.queue_structured(BudgetedText(text="Summary of the second article."))
     fake_adapter.queue_filter(
         items=[
             {"id": 0, "pass": True, "reason": "Cats."},
@@ -87,8 +88,8 @@ async def test_digest_continuation_renders_update_delta(mock_http, fake_adapter,
     mock_http.get("https://example.com/posts/2", body=article_html)
     mock_http.post(WEBHOOK_URL, status=204, repeat=True)
 
-    fake_adapter.queue_text("Summary of the first article.")
-    fake_adapter.queue_text("Summary of the second article.")
+    fake_adapter.queue_structured(BudgetedText(text="Summary of the first article."))
+    fake_adapter.queue_structured(BudgetedText(text="Summary of the second article."))
     fake_adapter.queue_filter(
         items=[
             {"id": 0, "pass": True, "reason": "Cats."},
@@ -161,8 +162,8 @@ async def test_digest_sections(mock_http, fake_adapter, tmp_path):
     mock_http.get("https://example.com/posts/2", body=article_html)
     mock_http.post(WEBHOOK_URL, status=204, repeat=True)
 
-    fake_adapter.queue_text("Summary of the first article.")
-    fake_adapter.queue_text("Summary of the second article.")
+    fake_adapter.queue_structured(BudgetedText(text="Summary of the first article."))
+    fake_adapter.queue_structured(BudgetedText(text="Summary of the second article."))
     fake_adapter.queue_filter(
         items=[
             {"id": 0, "pass": True, "reason": "Cats."},

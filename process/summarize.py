@@ -9,25 +9,11 @@ import sys
 from dataclasses import replace as dc_replace
 
 from pipeline import Item
+from process import length
 from process._vasco import fetch_content, fetch_content_with_title
 from providers.llm.base import LLMAdapter, ModelHandle
 
 log = logging.getLogger(__name__)
-
-# Summary length is a floor the model aims for and a ceiling it may reach, not one fixed cap:
-# a single cap reads as a target, so every summary swells toward it.
-SUMMARY_FLOOR = 600  # characters
-SUMMARY_CEILING = 1600
-
-
-def length_directive(floor: int = SUMMARY_FLOOR, ceiling: int = SUMMARY_CEILING) -> str:
-    """Aim for `floor`; go past it, up to `ceiling`, only for what earns its place."""
-    return (
-        f"Aim for about {floor} characters. You may go past that, up to {ceiling}, only when "
-        f"each sentence beyond {floor} adds something the reader would otherwise miss: a figure, "
-        "a consequence, a condition, who or when. Never to restate, add background or hedge. "
-        "If you cannot say what a sentence adds, leave it out."
-    )
 
 
 async def summarize_entry(
@@ -46,7 +32,7 @@ async def summarize_entry(
         f"You are a precise, concise summarizer. {lang_directive}"
         "Given the title and description of a news article or feed entry, write a brief summary "
         "covering the main point and key details. No filler phrases. "
-        f"{length_directive()}"
+        f"{length.directive(length.SUMMARY)}"
     )
     combined = f"{base_instructions} {instructions}" if instructions else base_instructions
     input_text = f"Title: {title}\n\nDescription:\n{description}"
@@ -54,23 +40,22 @@ async def summarize_entry(
         trace["instructions"] = combined
         trace["input"] = input_text
     log.debug("Summarizing entry: %s", title[:80])
-    resp = await adapter.complete(
-        input_text, model=model, instructions=combined, reasoning=reasoning
+    result = await adapter.complete_structured(
+        input_text,
+        length.BudgetedText,
+        model=model,
+        instructions=combined,
+        reasoning=reasoning,
+        trace=trace,
     )
-    if resp is None:
-        if trace is not None:
-            trace["output"] = None
-        return None
-    log.debug("Summarized in %.1fs with %s: %s", resp.latency_s, resp.model, title[:60])
+    text = result.text.strip() if result else ""
     if trace is not None:
-        trace["output"] = resp.text
-        trace["input_tokens"] = resp.input_tokens
-        trace["output_tokens"] = resp.output_tokens
-        trace["latency_s"] = resp.latency_s
-        trace["model_used"] = resp.model
-        if resp.reasoning:
-            trace["reasoning"] = resp.reasoning
-    return resp.text
+        trace["output"] = text or None
+        trace["additions"] = length.additions_record(result.additions) if result else None
+    if not text:
+        return None
+    log.debug("Summarized: %s", title[:60])
+    return text
 
 
 async def summarize_items(
@@ -155,6 +140,7 @@ async def summarize_items(
                 output_tokens=trace.get("output_tokens"),
                 latency_s=trace.get("latency_s"),
                 reasoning=trace.get("reasoning"),
+                additions=trace.get("additions"),
             )
 
     updated: dict[str, Item] = {}

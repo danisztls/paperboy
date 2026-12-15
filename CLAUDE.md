@@ -52,7 +52,7 @@ Logs are written to `<state_dir>/logs/<timestamp>.log` on every run. With `inbox
 
 Feedback (like/dislike and a note on every task's inbox messages) is collected at the start of every run into `<state_dir>/feedback/answers.jsonl`, joined with what paperboy logged when posting (`feedback/sent.jsonl`); nothing uses it yet (`push/CLAUDE.md`, `TODO.md`).
 
-Eval traces (every LLM call's prompt, response, tokens, latency, optional reasoning) are written to `<state_dir>/evals/<task_name>/<run_iso>.jsonl` on every run — one record per LLM call. No rotation policy ships yet; clean up manually if disk pressure becomes an issue.
+Eval traces (every LLM call's prompt, response, tokens, latency, optional reasoning; for length-budgeted text, the sentences past the floor with what each adds) are written to `<state_dir>/evals/<task_name>/<run_iso>.jsonl` on every run — one record per LLM call. No rotation policy ships yet; clean up manually if disk pressure becomes an issue.
 
 Scheduling units live in `contrib/systemd/` and are installed with `systemctl --user link` (not copied) so the repo is the single source of truth — a copied unit drifts silently, which is exactly how `paperboy.service` came to gate on a vascod socket path that had moved. `ExecStartPre` in `paperboy.service` duplicates the socket path from `process/_vasco.py:_socket_path()`; **change both together**. Editing a unit requires `systemctl --user daemon-reload` to take effect.
 

@@ -11,6 +11,7 @@ import pytest
 from yarl import URL
 
 from config import validate_config
+from process.length import BudgetedText
 from process.releases import Triage, UrgentRepo
 from pull.release import changelog_lines
 from tasks import process_releases_task
@@ -161,7 +162,7 @@ async def test_digest_posts_pending_and_clears(mock_http):
     mock_http.get(API, payload=[_rel("v2", BODY_2, day=2)])
     mock_http.post(WEBHOOK_URL, status=204)
     llm = FakeLLMAdapter()
-    llm.queue_text("- Fixes B (#2)")
+    llm.queue_structured(BudgetedText(text="- Fixes B (#2)"))
     cfg = _cfg(digest="1w", urgent=False)
     async with aiohttp.ClientSession() as session:
         out = await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
@@ -187,7 +188,7 @@ async def test_digest_falls_back_to_raw_lines(mock_http):
     mock_http.get(API, payload=[_rel("v1", BODY_1)])
     mock_http.post(WEBHOOK_URL, status=204)
     llm = FakeLLMAdapter()
-    llm.queue(None)
+    llm.queue_structured(None)
     async with aiohttp.ClientSession() as session:
         await process_releases_task(
             _cfg(urgent=False), _state(prev), make_ctx(session, summarize=llm)
@@ -273,15 +274,15 @@ async def test_digest_one_inbox_message_per_repo_with_tags(mock_http):
     mock_http.post(f"{INBOX}/releases", payload={"id": "1"}, status=200)
     mock_http.post(f"{INBOX}/releases", status=400, payload={"error": "no"}, repeat=True)
     llm = FakeLLMAdapter()
-    llm.queue_text("- A")
-    llm.queue_text("- B")
+    llm.queue_structured(BudgetedText(text="- A"))
+    llm.queue_structured(BudgetedText(text="- B"))
     async with aiohttp.ClientSession() as session:
         out = await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
     sent = [c.kwargs["json"] for c in mock_http.requests[("POST", URL(f"{INBOX}/releases"))]]
     first = sent[0]
     assert first["title"] == "Widget · v2"
     assert first["tags"] == {"task": ["releases"], "topic": ["web"], "project": ["widget"]}
-    assert any("Only breaking changes." in c["instructions"] for c in llm.calls)
+    assert any("Only breaking changes." in c["instructions"] for c in llm.structured_calls)
     # Widget went out, gadget was refused: only gadget stays pending, the clock waits.
     repos = out[NAME]["repos"]
     assert repos[REPO]["pending"] == [] and repos[OTHER]["pending"][0]["tag"] == "v9"

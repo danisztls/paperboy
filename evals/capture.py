@@ -56,6 +56,7 @@ class LLMCall:
     item_title: str | None = None
     item_url: str | None = None
     fetched_body: str | None = None
+    additions: list | None = None  # sentences past the length floor, each with what it adds
 
     # research-specific (trajectory only — no tokens/cost)
     prompt: str | None = None
@@ -100,6 +101,7 @@ class LLMCall:
                 "item_title": self.item_title,
                 "item_url": self.item_url,
                 "fetched_body": self.fetched_body,
+                "additions": self.additions,
             }
         if self.call_type == "research":
             return {
@@ -219,6 +221,7 @@ class RunCapture:
         output_tokens: int | None = None,
         latency_s: float | None = None,
         reasoning: str | None = None,
+        additions: list | None = None,
     ) -> None:
         if self._current is None:
             return
@@ -239,6 +242,7 @@ class RunCapture:
                 item_title=title,
                 item_url=url,
                 fetched_body=fetched_body,
+                additions=additions,
             )
         )
 

@@ -11,6 +11,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
+from process import length
 from providers.llm.base import ModelHandle
 
 log = logging.getLogger(__name__)
@@ -28,8 +29,8 @@ _TRIAGE = (
     "features, refactors, tests, CI, docs and minor fixes are never urgent. Flagging nothing "
     "is the usual answer.\n\nUrgent means: {criteria}\n\n"
     "For each project with urgent lines, return its repo, the ids of those lines, and a "
-    "summary of at most 600 characters that says what changed, why it matters and what to do "
-    "(which version to move to). Plain text, no preamble."
+    "summary that says what changed, why it matters and what to do (which version to move "
+    "to). Plain text, no preamble.\n\n" + length.directive(length.RELEASE_URGENT, "summary")
 )
 
 _DIGEST = (
@@ -39,7 +40,7 @@ _DIGEST = (
     "required migrations, then notable features and fixes, grouped as a few bullets. Skip "
     "contributor credits, dependency bumps, CI, tests and refactors unless they change what a "
     "user sees. Keep pull-request numbers like (#123) for the items you mention. No heading, "
-    "no preamble, at most 1200 characters."
+    "no preamble.\n\n" + length.directive(length.RELEASE_DIGEST)
 )
 
 
@@ -47,13 +48,16 @@ class UrgentRepo(BaseModel):
     repo: str
     line_ids: list[int] = Field(default_factory=list)
     summary: str
+    additions: list[length.Addition] = Field(default_factory=list)  # eval log only
 
 
 class Triage(BaseModel):
     urgent: list[UrgentRepo] = Field(default_factory=list)
 
 
-def _record(collector, call_id: str, title: str, instructions: str, prompt: str, out, trace):
+def _record(
+    collector, call_id: str, title: str, instructions: str, prompt: str, out, trace, additions=None
+):
     if collector is None:
         return
     collector.record_summarization(
@@ -69,6 +73,7 @@ def _record(collector, call_id: str, title: str, instructions: str, prompt: str,
         output_tokens=trace.get("output_tokens"),
         latency_s=trace.get("latency_s"),
         reasoning=trace.get("reasoning"),
+        additions=additions,
     )
 
 
@@ -116,7 +121,7 @@ async def triage(
         valid = {i for i, _ in groups.get(u.repo, [])}
         ids = [i for i in u.line_ids if i in valid]
         if ids and u.summary.strip():
-            out.append(UrgentRepo(repo=u.repo, line_ids=ids, summary=u.summary.strip()))
+            out.append(u.model_copy(update={"line_ids": ids, "summary": u.summary.strip()}))
     return out
 
 
@@ -130,7 +135,10 @@ async def summarize_digest(
     collector=None,
     task: str = "",
 ) -> str | None:
-    """A Markdown summary of one project's lines since the last digest, or None on failure."""
+    """A Markdown summary of one project's lines since the last digest, or None on failure.
+
+    The summary's sentences past its length floor, each with what it adds, go to the eval log.
+    """
     if handle is None:
         return None
     system = _DIGEST.format(project=project)
@@ -138,17 +146,15 @@ async def summarize_digest(
         system = f"{system} {instructions}"
     prompt = "\n".join(f"- {line}" for line in lines)
     trace: dict = {}
-    resp = await handle.adapter.complete(
-        prompt, model=handle.model, instructions=system, reasoning=handle.reasoning_for(analysis)
+    result = await handle.adapter.complete_structured(
+        prompt,
+        length.BudgetedText,
+        model=handle.model,
+        instructions=system,
+        reasoning=handle.reasoning_for(analysis),
+        trace=trace,
     )
-    if resp is not None:
-        trace = {
-            "model_used": resp.model,
-            "input_tokens": resp.input_tokens,
-            "output_tokens": resp.output_tokens,
-            "latency_s": resp.latency_s,
-            "reasoning": resp.reasoning,
-        }
-    text = resp.text.strip() if resp and resp.text else None
-    _record(collector, f"{task}:{project}", project, system, prompt, text, trace)
+    text = (result.text.strip() if result else "") or None
+    additions = length.additions_record(result.additions) if result else None
+    _record(collector, f"{task}:{project}", project, system, prompt, text, trace, additions)
     return text
