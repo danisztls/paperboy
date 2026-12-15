@@ -5,7 +5,7 @@
 
 Each item becomes one message with its link in `links`; a digest becomes one message per
 topic, titled by the topic's label, its sources cited inline (no `links`: they would repeat
-the body). A curated task's messages ask for feedback (`push.feedback`). An item's `meta` may carry `priority` and
+the body). Every task's messages ask for feedback (`push.feedback`). An item's `meta` may carry `priority` and
 `level` (overriding the task's), `skip_image` (no `images`), `fields` (shown as the message's `meta`) and `tags`
 (a list, or a mapping of inbox tag group to list; after the task's configured tags and its name, which is
 in the group `task`).
@@ -24,7 +24,7 @@ import aiohttp
 
 from config import get_inbox_cfg
 from pipeline import Citation, Item, MemoryParagraph, PushContext, Target
-from push.feedback import FEEDBACK_OFFER, record_sent, wants_feedback
+from push.feedback import FEEDBACK_OFFER, record_sent
 
 log = logging.getLogger(__name__)
 
@@ -192,7 +192,7 @@ def _tags(inbox: dict, task: str = "", item_tags=None) -> dict[str, list[str]] |
     return out or None
 
 
-def _item_envelope(item: Item, task: str, inbox: dict, feedback: bool = False) -> dict:
+def _item_envelope(item: Item, task: str, inbox: dict) -> dict:
     envelope: dict = {
         "title": _cut(item.title, _TITLE_LIMIT) or "Untitled",
         "body": _cut_bytes(item.body.strip(), _BODY_LIMIT)
@@ -209,7 +209,7 @@ def _item_envelope(item: Item, task: str, inbox: dict, feedback: bool = False) -
         "key": message_key(task, item.id),
         "tags": _tags(inbox, task, item.meta.get("tags")),
         "meta": _item_meta(item),
-        "feedback": FEEDBACK_OFFER if feedback else None,
+        "feedback": FEEDBACK_OFFER,
     }
     return {k: v for k, v in envelope.items() if v is not None}
 
@@ -252,7 +252,6 @@ def _topic_envelopes(
     memory: list[MemoryParagraph],
     cite_map: dict[int, Citation] | None,
     inbox: dict,
-    feedback: bool = False,
 ) -> list[tuple[str, MemoryParagraph, dict]]:
     """One (id, paragraph, envelope) per topic: titled by its label, its section as a tag.
 
@@ -274,7 +273,7 @@ def _topic_envelopes(
             "priority": inbox.get("priority"),
             "level": inbox.get("level"),
             "key": message_key(name, ident),
-            "feedback": FEEDBACK_OFFER if feedback else None,
+            "feedback": FEEDBACK_OFFER,
         }
         out.append((ident, para, {k: v for k, v in envelope.items() if v is not None}))
     return out
@@ -345,13 +344,12 @@ class InboxItemTarget(Target):
     async def push(self, ctx: PushContext, cfg: dict, session) -> set[str]:
         inbox = get_inbox_cfg(cfg)
         task = cfg.get("name") or ""
-        feedback = wants_feedback(cfg)
         failed: set[str] = set()
         sent: list[dict] = []
         for i, item in enumerate(sorted(ctx.items, key=lambda e: e.published or _FAR_FUTURE)):
             if i:
                 await asyncio.sleep(PACE_SECONDS)
-            envelope = _item_envelope(item, task, inbox, feedback)
+            envelope = _item_envelope(item, task, inbox)
             try:
                 await post_to_inbox(session, cfg, envelope)
                 log.debug("[%s] Posted to inbox: %s", item.source, item.title[:80])
@@ -359,19 +357,20 @@ class InboxItemTarget(Target):
                 log.error("Inbox post failed for %s: %s", item.id, exc)
                 failed.add(item.url or item.id)
                 continue
-            if feedback:
-                sent.append(
-                    {
-                        "key": envelope["key"],
-                        "task": task,
-                        "kind": "item",
-                        "id": item.id,
-                        "url": item.url,
-                        "title": item.title,
-                        "source": item.source,
-                        "reason": item.filter_reason,
-                    }
-                )
+            sent.append(
+                {
+                    "key": envelope["key"],
+                    "task": task,
+                    "kind": "item",
+                    "id": item.id,
+                    "url": item.url,
+                    "title": item.title,
+                    "source": item.source,
+                    "reason": item.filter_reason,
+                    "body": envelope.get("body"),
+                    "summarized": bool(item.summary),
+                }
+            )
         record_sent(cfg.get("_feedback_dir"), sent)
         return failed
 
@@ -387,8 +386,7 @@ class InboxDigestTarget(Target):
         if not ctx.memory:
             return set()
         name = cfg.get("name") or "digest"
-        feedback = wants_feedback(cfg)
-        envelopes = _topic_envelopes(name, ctx.memory, ctx.cite_map, get_inbox_cfg(cfg), feedback)
+        envelopes = _topic_envelopes(name, ctx.memory, ctx.cite_map, get_inbox_cfg(cfg))
         refused: Exception | None = None
         sent: list[dict] = []
         for i, (ident, para, envelope) in enumerate(envelopes):
@@ -400,20 +398,19 @@ class InboxDigestTarget(Target):
                 log.error("[%s] Inbox digest post failed for %s: %s", name, ident, exc)
                 refused = exc
                 continue
-            if feedback:
-                cites = [c for n in para.citations if (c := (ctx.cite_map or {}).get(n))]
-                sent.append(
-                    {
-                        "key": envelope["key"],
-                        "task": name,
-                        "kind": "topic",
-                        "id": ident,
-                        "topic": para.topic,
-                        "title": envelope.get("title"),
-                        "text": para.text,
-                        "urls": list(dict.fromkeys(c.url for c in cites if c.url)),
-                    }
-                )
+            cites = [c for n in para.citations if (c := (ctx.cite_map or {}).get(n))]
+            sent.append(
+                {
+                    "key": envelope["key"],
+                    "task": name,
+                    "kind": "topic",
+                    "id": ident,
+                    "topic": para.topic,
+                    "title": envelope.get("title"),
+                    "text": para.text,
+                    "urls": list(dict.fromkeys(c.url for c in cites if c.url)),
+                }
+            )
         record_sent(cfg.get("_feedback_dir"), sent)
         if refused is not None:
             raise refused

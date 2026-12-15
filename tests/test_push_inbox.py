@@ -69,6 +69,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "level": "warning",
             "key": message_key("world-news", "1"),
             "tags": {"task": ["world-news"]},
+            "feedback": FEEDBACK_OFFER,
         },
         {
             "title": "Second",
@@ -80,6 +81,7 @@ async def test_each_item_is_one_message_oldest_first(mock_http):
             "level": "warning",
             "key": message_key("world-news", "2"),
             "tags": {"task": ["world-news"]},
+            "feedback": FEEDBACK_OFFER,
         },
     ]
     assert posts[0][1] == {"Authorization": "Bearer inb_test"}
@@ -207,7 +209,7 @@ async def test_a_digest_is_one_message_per_topic_with_its_citations(mock_http):
     assert first["source"] == second["source"] == "world-news"
     # The section is a tag, and the topics after the first of a group inherit it.
     assert first["tags"] == second["tags"] == {"section": ["World-Economy"]}
-    assert "links" not in first and "feedback" not in first  # not a curated task
+    assert "links" not in first
     date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
     assert first["key"] == message_key("world-news", f"{date}:mkts")
     assert second["key"] == message_key("world-news", f"{date}:rates")
@@ -237,10 +239,18 @@ async def test_a_refused_topic_raises_after_the_rest_are_tried(mock_http):
     assert [p[0]["title"] for p in _posts(mock_http)] == ["A", "B"]
 
 
-async def test_a_curated_task_asks_for_feedback_and_logs_what_it_sent(mock_http, tmp_path):
+async def test_every_message_asks_for_feedback_and_logs_what_it_showed(mock_http, tmp_path):
     mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"}, repeat=True)
-    cfg = {**_cfg(), "curate": {"criteria": "all"}, "_feedback_dir": tmp_path}
-    item = Item(id="u1", title="T", source="S", url="https://example.org/1", filter_reason="why")
+    cfg = {**_cfg(), "_feedback_dir": tmp_path}  # no curate: summaries are judged too
+    item = Item(
+        id="u1",
+        title="T",
+        source="S",
+        url="https://example.org/1",
+        body="The summary.",
+        summary="The summary.",
+        filter_reason="why",
+    )
     memory = [MemoryParagraph(text="A.", citations=[1], topic="a", label="A")]
     cite_map = {1: Citation("AP", "https://example.org/ap")}
     async with aiohttp.ClientSession() as session:
@@ -263,20 +273,11 @@ async def test_a_curated_task_asks_for_feedback_and_logs_what_it_sent(mock_http,
         "title": "T",
         "source": "S",
         "reason": "why",
+        "body": "The summary.",
+        "summarized": True,
     }
     assert sent[1]["kind"] == "topic" and sent[1]["topic"] == "a"
     assert sent[1]["urls"] == ["https://example.org/ap"]
-
-
-async def test_an_uncurated_task_asks_for_nothing_and_logs_nothing(mock_http, tmp_path):
-    mock_http.post(CHANNEL_URL, status=200, payload={"id": "a"})
-    item = Item(id="u1", title="T", source="S", url="https://example.org/1")
-    async with aiohttp.ClientSession() as session:
-        await InboxItemTarget().push(
-            PushContext(items=[item]), {**_cfg(), "_feedback_dir": tmp_path}, session
-        )
-    assert "feedback" not in _posts(mock_http)[0][0]
-    assert not (tmp_path / SENT_FILE).exists()
 
 
 def test_config_accepts_an_inbox_block_and_checks_it():

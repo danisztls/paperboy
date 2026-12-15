@@ -1,15 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Daniel de Souza
 # SPDX-License-Identifier: AGPL-3.0-only
 
-"""Feedback from the inbox: what curated messages ask for, and collecting the answers.
+"""Feedback from the inbox: what messages ask for, and collecting the answers.
 
-A curated task's inbox messages carry `feedback` (`FEEDBACK_OFFER`: like or dislike,
-and a note). Each such message is logged when posted (`<state_dir>/feedback/sent.jsonl`:
-its key with the task, item or topic behind it), since the key alone is a hash. At the
-start of a run `collect_feedback` reads the inbox's `GET /feedback?after=<seq>` for every
-inbox server the config posts to and appends each answer, joined with its sent entry, to
-`<state_dir>/feedback/answers.jsonl`. The cursor is the highest `seq` already in that file
-for the server. Nothing reads the answers yet: they are collected for later use.
+Every task's inbox messages carry `feedback` (`FEEDBACK_OFFER`: like or dislike, and a
+note), so curation and summaries alike can be judged. Each message is logged when posted
+(`<state_dir>/feedback/sent.jsonl`: its key with the task, item or topic behind it and the
+text shown), since the key alone is a hash. At the start of a run `collect_feedback`
+reads the inbox's `GET /feedback?after=<seq>` for every inbox server the config posts to
+and appends each answer, joined with its sent entry, to `<state_dir>/feedback/answers.jsonl`.
+The cursor is the highest `seq` already in that file for the server. Nothing reads the answers yet: they are collected for later use.
 """
 
 import hashlib
@@ -30,11 +30,6 @@ ANSWERS_FILE = "answers.jsonl"
 # Sent entries older than this are dropped: an answer to an older message arrives unjoined.
 SENT_KEEP_DAYS = 60
 _PAGE = 500
-
-
-def wants_feedback(task_cfg: dict) -> bool:
-    """Whether a task's inbox messages ask for feedback: curated tasks only, for now."""
-    return bool(task_cfg.get("curate"))
 
 
 def record_sent(feedback_dir: pathlib.Path | None, entries: list[dict]) -> None:
