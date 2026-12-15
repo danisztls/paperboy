@@ -71,7 +71,7 @@ Source.pull()  →  process.summarize_items() + process.curate_items()  →  Tar
 - `pipeline.py` — `Source` / `Target` ABCs and data types: `Item`, `PullResult` (with optional `name`), `CurateResult` (carries `coverage`), `CoverageUpdate` (topic ledger update + digest paragraph), `MemoryParagraph` (`text` + `citations: list[int]`, the digest-render type), `PushContext`. To add a source (e.g. Reddit, YouTube), implement `Source`. To add a target (Telegram, email), implement `Target` — no changes to task orchestration needed.
 - `stats.py` — `print_stats(config, state)` builds a Rich table of per-task and per-source state (kind, period, last_run, estimated next_run, item counts) for `--stats` mode. Pure read-only: no network, no LLM, no state writes. `humanize_minutes` lives here (also used by `main._log_not_due`).
 - `util.py` — `utc_now_iso()` (the second-precision ISO timestamp used throughout state).
-- `constants.py` — `USER_AGENT`.
+- `constants.py` — `USER_AGENT` (`paperboy`, the shared session's, so the inbox, Discord, GitHub and the weather and finance APIs see who calls) and `BROWSER_USER_AGENT` (Firefox's, only for fetching feeds and YouTube watch pages, whose hosts turn machines away).
 
 ### Subpackages
 

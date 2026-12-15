@@ -5,7 +5,9 @@
 
 import aiohttp
 import pytest
+from yarl import URL
 
+from constants import BROWSER_USER_AGENT, USER_AGENT
 from pull.feed import get_new_entries
 
 FEED_URL = "https://example.com/feed.xml"
@@ -22,6 +24,16 @@ async def test_empty_feed_is_a_successful_pull(mock_http):
         result = await get_new_entries({"url": FEED_URL}, set(), session)
 
     assert result == ("Empty", [], [])
+
+
+async def test_feed_is_fetched_as_a_browser_over_the_sessions_own_agent(mock_http):
+    mock_http.get(FEED_URL, body=EMPTY_RSS)
+
+    async with aiohttp.ClientSession(headers={"User-Agent": USER_AGENT}) as session:
+        await get_new_entries({"url": FEED_URL}, set(), session)
+
+    sent = mock_http.requests[("GET", URL(FEED_URL))][0].kwargs["headers"]
+    assert sent["User-Agent"] == BROWSER_USER_AGENT
 
 
 @pytest.mark.parametrize(

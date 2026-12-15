@@ -10,7 +10,7 @@ import aiohttp
 import feedparser
 from bs4 import BeautifulSoup
 
-from constants import USER_AGENT
+from constants import BROWSER_USER_AGENT
 from pipeline import Item, PullResult, Source
 from process.filter_heuristic import apply_regex, regex_links, url_filtered
 
@@ -77,7 +77,7 @@ async def _is_livestream(url: str, session: aiohttp.ClientSession) -> bool:
     try:
         async with session.get(
             url,
-            headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+            headers={"User-Agent": BROWSER_USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
             timeout=aiohttp.ClientTimeout(total=_LIVESTREAM_FETCH_TIMEOUT),
         ) as resp:
             if resp.status >= 400:
@@ -116,7 +116,7 @@ async def get_new_entries(
     url = feed_cfg["url"]
     log.debug("Fetching feed: %s", url)
     try:
-        async with session.get(url) as resp:
+        async with session.get(url, headers={"User-Agent": BROWSER_USER_AGENT}) as resp:
             if resp.status >= 400:
                 log.warning("Feed fetch failed %s: HTTP %d", url, resp.status)
                 return None
