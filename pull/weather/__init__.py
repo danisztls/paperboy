@@ -107,7 +107,7 @@ class WeatherSource(Source):
         item = Item(
             id=today_str,
             title=location_name,
-            source=cfg.get("_task_name", "weather"),
+            source=cfg.get("_title", "weather"),
             url=url,
             body=body,
             meta=meta,

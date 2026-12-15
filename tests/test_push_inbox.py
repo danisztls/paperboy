@@ -199,19 +199,21 @@ async def test_a_digest_is_one_message_per_topic_with_its_citations(mock_http):
     cite_map = {1: Citation("Reuters", "https://example.org/r"), 2: Citation("Wire", None)}
     async with aiohttp.ClientSession() as session:
         await InboxDigestTarget().push(
-            PushContext(items=[], memory=memory, cite_map=cite_map), _cfg(), session
+            PushContext(items=[], memory=memory, cite_map=cite_map),
+            {**_cfg(), "pretty_name": "World News"},
+            session,
         )
 
     first, second = (p[0] for p in _posts(mock_http))
     assert first["title"] == "Markets" and second["title"] == "Rates"
     assert first["body"] == "Markets fell. [Reuters](https://example.org/r)"
     assert second["body"] == "Rates held. [Wire]"
-    assert first["source"] == second["source"] == "world-news"
+    assert first["source"] == second["source"] == "World News"  # the header is pretty_name
     # The section is a tag, and the topics after the first of a group inherit it.
     assert first["tags"] == second["tags"] == {"section": ["world-economy"]}
     assert "links" not in first
     date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
-    assert first["key"] == message_key("world-news", f"{date}:mkts")
+    assert first["key"] == message_key("world-news", f"{date}:mkts")  # the key keeps the name
     assert second["key"] == message_key("world-news", f"{date}:rates")
 
 

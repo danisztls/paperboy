@@ -555,6 +555,7 @@ class _TaskCurate(BaseModel):
 class _Task(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
+    pretty_name: str | None = Field(default=None, min_length=1)
     kind: Literal["digest", "realestate", "weather", "finance"] | None = None
     period: _Period = None
     pull: list[_PullItem]

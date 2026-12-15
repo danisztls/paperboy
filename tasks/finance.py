@@ -6,7 +6,7 @@
 import logging
 import os
 
-from config import get_finance_cfg
+from config import get_finance_cfg, task_title
 from pull.finance import FinanceSource
 from tasks.context import RunContext
 from tasks.delivery import deliver_text
@@ -20,7 +20,7 @@ async def process_finance_task(task_cfg: dict, state: dict, ctx: RunContext) -> 
     name = task_cfg["name"]
     with ctx.capture_task(name, "finance"):
         finance_cfg = dict(get_finance_cfg(task_cfg))
-        finance_cfg["_task_name"] = name
+        finance_cfg["_title"] = task_title(task_cfg)
         if "macro" in finance_cfg:
             fred = (ctx.config.get("fred") or {}).get("api_key") or os.environ.get("FRED_API_KEY")
             finance_cfg["_keys"] = {"fred": fred}

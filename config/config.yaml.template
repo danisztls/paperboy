@@ -108,6 +108,7 @@ summarize:                  # optional — global defaults for LLM summarization
 tasks:
   # RSS task: fetches feeds and posts new entries as Discord embeds.
   - name: my-feeds
+    # pretty_name: "My Feeds"  # optional — shown as the message header where a task (not a feed) is the source; default: name
     # Minimum time between processing this task's feeds. Default: 1h.
     # Suffix decides the comparison kind:
     #   "30m"/"6h" — sliding-window duration since last run.

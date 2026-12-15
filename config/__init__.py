@@ -3,7 +3,7 @@
 
 """Config loading, primitives/accessors, and Pydantic validation.
 
-- `values` — `Period`, parsers, `task_kind`, and the raw-dict accessors (`get_*`).
+- `values` — `Period`, parsers, `task_kind`, `task_title`, and the raw-dict accessors (`get_*`).
 - `schema` — Pydantic models; `validate_config` returns a list of error strings.
 - `loader` — `load_config` (YAML/JSON + `!secret`).
 - `scope` — `layer_dict` / `resolve_scoped` for global→task→feed layered blocks.
@@ -27,6 +27,7 @@ from config.values import (
     parse_color,
     parse_period,
     task_kind,
+    task_title,
 )
 
 __all__ = [
@@ -48,5 +49,6 @@ __all__ = [
     "parse_period",
     "resolve_model_specs",
     "task_kind",
+    "task_title",
     "validate_config",
 ]

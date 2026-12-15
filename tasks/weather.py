@@ -7,7 +7,7 @@ import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from config import get_weather_cfg
+from config import get_weather_cfg, task_title
 from pull.weather import WeatherSource, climate_cache_fresh, fetch_climate_normals
 from tasks.context import RunContext
 from tasks.delivery import deliver_text
@@ -21,7 +21,7 @@ async def process_weather_task(task_cfg: dict, state: dict, ctx: RunContext) -> 
     name = task_cfg["name"]
     with ctx.capture_task(name, "weather"):
         weather_cfg = dict(get_weather_cfg(task_cfg))
-        weather_cfg["_task_name"] = name
+        weather_cfg["_title"] = task_title(task_cfg)
 
         fresh_climate: dict | None = None
         if weather_cfg.get("kind") == "smart":

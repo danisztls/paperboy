@@ -177,6 +177,7 @@ Any change that adds, removes, or renames a config key must also update the corr
 ## Conventions worth preserving
 
 - Pushing goes through `tasks.delivery.deliver` for every task kind — don't call targets from a processor. Only the primary target's failures may hold back state; a secondary failure is logged and dropped so it can never cause the primary to re-post.
+- A task's `name` is its lowercase id: the state key, the eval-trace folder, `--task`, the inbox `task` tag and message keys. What a message's header shows is `pretty_name` (any case and symbols), falling back to `name` (`config.task_title`); feed items are headed by their feed's name instead. Renaming a task means moving its state key; changing `pretty_name` doesn't.
 - Errors posting one entry must not kill the run — `main.py` catches per-task exceptions, the gather uses `return_exceptions=True`.
 - Keep the 2-second sleep between posts in the same task (Discord webhook rate limits).
 - Don't add a sync HTTP path; feed fetching runs concurrently via the shared aiohttp session. Article content extraction (summarize step) is handled by `vascod` (the resident vasco daemon, sibling project) over a UNIX socket — paperboy is a thin client (`process/_vasco.py`), **not** a vasco library importer. vascod must be running (`systemctl --user status vascod.service`); a failed fetch returns `None` and the item is skipped this run. See `process/CLAUDE.md`.

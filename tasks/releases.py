@@ -14,7 +14,7 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
-from config import get_release_cfgs, parse_period
+from config import get_release_cfgs, parse_period, task_title
 from pipeline import Item
 from process.releases import summarize_digest, triage
 from pull.release import fetch_releases, selected
@@ -80,7 +80,13 @@ def _record_new(rs: dict, releases) -> list[tuple[int, list[str]]]:
 
 
 async def _urgent_items(
-    name: str, ctx: RunContext, settings: dict, cfg_by_repo: dict, repos: dict, added: dict
+    name: str,
+    title: str,
+    ctx: RunContext,
+    settings: dict,
+    cfg_by_repo: dict,
+    repos: dict,
+    added: dict,
 ) -> list[Item]:
     """Triage this run's new lines; flagged lines leave `pending` and become one item per repo."""
     urgent = settings.get("urgent", True)
@@ -115,7 +121,7 @@ async def _urgent_items(
             Item(
                 id=f"{name}:{u.repo}:{entry['tag']}",
                 title=f"{display_name(cfg)} {entry['tag']}",
-                source=name,
+                source=title,
                 url=entry["url"] or None,
                 body=u.summary,
                 meta={
@@ -132,7 +138,7 @@ async def _urgent_items(
 
 
 async def _digest_items(
-    name: str, ctx: RunContext, settings: dict, cfg_by_repo: dict, repos: dict
+    name: str, title: str, ctx: RunContext, settings: dict, cfg_by_repo: dict, repos: dict
 ) -> list[Item]:
     """One message per repo with pending releases, titled by the repo and its versions."""
     waiting = [repo for repo in cfg_by_repo if repos.get(repo, {}).get("pending")]
@@ -163,7 +169,7 @@ async def _digest_items(
         return Item(
             id=f"{name}:{repo}:{date}",
             title=f"{display_name(cfg)} · {_versions(entries)}",
-            source=name,
+            source=title,
             url=latest["url"] or None,
             body=text or "No changes beyond those already reported.",
             meta={
@@ -220,12 +226,18 @@ async def process_releases_task(task_cfg: dict, state: dict, ctx: RunContext) ->
                 added[repo] = new
                 log.info("[%s] %s: %d new releases", name, repo, len(new))
 
-        urgent = await _urgent_items(name, ctx, settings, cfg_by_repo, repos, added)
+        urgent = await _urgent_items(
+            name, task_title(task_cfg), ctx, settings, cfg_by_repo, repos, added
+        )
 
         now = datetime.now(UTC)
         digest_period = parse_period(settings.get("digest", DEFAULT_DIGEST))
         digest_due = ctx.force or is_due({"last_run": prev.get("last_digest")}, digest_period, now)
-        digest = await _digest_items(name, ctx, settings, cfg_by_repo, repos) if digest_due else []
+        digest = (
+            await _digest_items(name, task_title(task_cfg), ctx, settings, cfg_by_repo, repos)
+            if digest_due
+            else []
+        )
 
         items = urgent + digest
         if ctx.analysis:

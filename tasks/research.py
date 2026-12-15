@@ -5,6 +5,7 @@
 
 import logging
 
+from config import task_title
 from pipeline import Item
 from pull.research import cited_links, run_research_task
 from tasks.context import RunContext
@@ -50,8 +51,8 @@ async def process_research_task(task_cfg: dict, state: dict, ctx: RunContext) ->
         items = [
             Item(
                 id=f"{name}:{utc_now_iso()}",
-                title=name,
-                source=name,
+                title=task_title(task_cfg),
+                source=task_title(task_cfg),
                 body=text,
                 meta={"links": cited_links(text)},
             )

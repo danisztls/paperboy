@@ -61,6 +61,11 @@ def parse_period(value) -> Period:
     return Period(count=raw, unit=suffix)
 
 
+def task_title(task_cfg: dict) -> str:
+    """The task's name as shown in a message header: `pretty_name`, else `name`."""
+    return task_cfg.get("pretty_name") or task_cfg["name"]
+
+
 def task_kind(task_cfg: dict) -> str:
     explicit = task_cfg.get("kind")
     if explicit:

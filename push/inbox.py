@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 
 import aiohttp
 
-from config import get_inbox_cfg
+from config import get_inbox_cfg, task_title
 from pipeline import Citation, Item, MemoryParagraph, PushContext, Target
 from push.feedback import FEEDBACK_OFFER, record_sent
 
@@ -252,6 +252,7 @@ def _topic_ident(date_str: str, para: MemoryParagraph, index: int) -> str:
 
 def _topic_envelopes(
     name: str,
+    title: str,
     memory: list[MemoryParagraph],
     cite_map: dict[int, Citation] | None,
     inbox: dict,
@@ -271,7 +272,7 @@ def _topic_envelopes(
         envelope = {
             "title": _cut(para.label, _TITLE_LIMIT) or date_str,
             "body": _cut_bytes(_render_paragraph(para, cite_map), _BODY_LIMIT),
-            "source": _cut(name, _SOURCE_LIMIT),
+            "source": _cut(title, _SOURCE_LIMIT),
             "tags": _tags(inbox, item_tags={"section": [section]} if section else None),
             "priority": inbox.get("priority"),
             "level": inbox.get("level"),
@@ -389,7 +390,9 @@ class InboxDigestTarget(Target):
         if not ctx.memory:
             return set()
         name = cfg.get("name") or "digest"
-        envelopes = _topic_envelopes(name, ctx.memory, ctx.cite_map, get_inbox_cfg(cfg))
+        envelopes = _topic_envelopes(
+            name, task_title(cfg), ctx.memory, ctx.cite_map, get_inbox_cfg(cfg)
+        )
         refused: Exception | None = None
         sent: list[dict] = []
         for i, (ident, para, envelope) in enumerate(envelopes):

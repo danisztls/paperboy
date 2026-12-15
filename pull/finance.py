@@ -327,7 +327,7 @@ def _is_market_open(exchange: Exchange, now_utc: datetime) -> bool:
 # --- Pull implementations ---
 
 
-async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
+async def _pull_report(report_cfg: dict, source: str) -> PullResult | None:
     tickers = list(report_cfg.get("stocks") or [])
     if not tickers:
         return None
@@ -339,7 +339,7 @@ async def _pull_report(report_cfg: dict, task_name: str) -> PullResult | None:
     item = Item(
         id=now_local.date().isoformat(),
         title=f"📊 {_header_date(now_local)}",
-        source=task_name,
+        source=source,
         body=_format_report(quotes),
         # A body-only target (Discord text) puts the title on top as the heading.
         meta={"heading": True, "tags": {"ticker": [t for t, q in quotes.items() if q]}},
@@ -351,7 +351,7 @@ _REGION_NAMES = {"br": "Brazil", "us": "United States"}
 
 
 async def _pull_macro(
-    regions: list[str], session: aiohttp.ClientSession, keys: dict, task_name: str = "finance"
+    regions: list[str], session: aiohttp.ClientSession, keys: dict, source: str = "finance"
 ) -> PullResult | None:
     """One report per region (`pull/macro.py`); None when every region failed."""
     from pull import macro
@@ -367,7 +367,7 @@ async def _pull_macro(
             Item(
                 id=f"{region}:{now_local.date().isoformat()}",
                 title=f"🏦 {_REGION_NAMES.get(region, region.upper())} · {_header_date(now_local)}",
-                source=task_name,
+                source=source,
                 body=body,
                 meta={"heading": True},
             )
@@ -386,7 +386,7 @@ def _band_side(price: float, low: float, high: float) -> str:
 async def _pull_monitor(
     rules_cfg: list[dict],
     state_tickers: dict,
-    task_name: str,
+    source: str,
     last_run: str | None,
 ) -> tuple[PullResult, dict]:
     """Returns (PullResult, new_tickers_state). PullResult.new_items is empty on no alerts."""
@@ -524,7 +524,7 @@ async def _pull_monitor(
             Item(
                 id=now.replace(microsecond=0).isoformat(),
                 title=_monitor_title(alerts),
-                source=task_name,
+                source=source,
                 body=_format_monitor(alerts),
                 meta=meta,
             )
@@ -550,16 +550,16 @@ class FinanceSource(Source):
         seen: set[str],
         session: aiohttp.ClientSession,
     ) -> PullResult | None:
-        task_name = cfg.get("_task_name", "finance")
+        source = cfg.get("_title", "finance")
         if "report" in cfg:
-            return await _pull_report(cfg["report"], task_name)
+            return await _pull_report(cfg["report"], source)
         if "macro" in cfg:
-            return await _pull_macro(list(cfg["macro"]), session, cfg.get("_keys") or {}, task_name)
+            return await _pull_macro(list(cfg["macro"]), session, cfg.get("_keys") or {}, source)
         if "monitor" in cfg:
             state_tickers = cfg.get("_state_tickers", {})
             last_run = cfg.get("_last_run")
             result, new_tickers = await _pull_monitor(
-                cfg["monitor"], state_tickers, task_name, last_run
+                cfg["monitor"], state_tickers, source, last_run
             )
             cfg["_new_state_tickers"] = new_tickers
             return result
