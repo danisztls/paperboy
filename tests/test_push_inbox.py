@@ -208,7 +208,7 @@ async def test_a_digest_is_one_message_per_topic_with_its_citations(mock_http):
     assert second["body"] == "Rates held. [Wire]"
     assert first["source"] == second["source"] == "world-news"
     # The section is a tag, and the topics after the first of a group inherit it.
-    assert first["tags"] == second["tags"] == {"section": ["World-Economy"]}
+    assert first["tags"] == second["tags"] == {"section": ["world-economy"]}
     assert "links" not in first
     date = datetime.now(UTC).astimezone().strftime("%Y-%m-%d")
     assert first["key"] == message_key("world-news", f"{date}:mkts")
@@ -355,9 +355,9 @@ async def test_tags_are_the_configured_ones_the_task_and_the_items_own(mock_http
         )
 
     item_env, digest_env = (p[0] for p in _posts(mock_http))
-    # A tag repeats only in another group; `task` holds the task's name.
+    # Tags are lowercased; a tag repeats only in another group; `task` holds the task's name.
     assert item_env["tags"] == {
-        "": ["tech", "daily", "Vila-Nova", "x" * 32],
+        "": ["tech", "daily", "vila-nova", "x" * 32],
         "task": ["world-news"],
         "topic": ["tech"],
     }

@@ -280,7 +280,7 @@ async def test_digest_one_inbox_message_per_repo_with_tags(mock_http):
     sent = [c.kwargs["json"] for c in mock_http.requests[("POST", URL(f"{INBOX}/releases"))]]
     first = sent[0]
     assert first["title"] == "Widget · v2"
-    assert first["tags"] == {"task": ["releases"], "topic": ["web"], "project": ["Widget"]}
+    assert first["tags"] == {"task": ["releases"], "topic": ["web"], "project": ["widget"]}
     assert any("Only breaking changes." in c["instructions"] for c in llm.calls)
     # Widget went out, gadget was refused: only gadget stays pending, the clock waits.
     repos = out[NAME]["repos"]

@@ -159,6 +159,8 @@ def _item_images(item: Item) -> list[dict] | None:
 
 # The inbox group holding the task's name, so a channel shared by tasks filters by task.
 TASK_GROUP = "task"
+# Groups whose tags are codes kept as written; every other tag is lowercased.
+CASED_GROUPS = frozenset({"ticker"})
 
 
 def tag_groups(tags) -> dict[str, list[str]]:
@@ -173,7 +175,7 @@ def tag_groups(tags) -> dict[str, list[str]]:
 def _tags(inbox: dict, task: str = "", item_tags=None) -> dict[str, list[str]] | None:
     """The configured tags, then the task's name (group `task`), then the item's own tags.
 
-    Each tag is made one word, cut to 32 characters and kept once per group; 10 at most in all.
+    Each tag is made one word, lowercase unless its group is in `CASED_GROUPS`, cut to 32 characters and kept once per group; 10 at most in all.
     """
     out: dict[str, list[str]] = {}
     count = 0
@@ -184,7 +186,8 @@ def _tags(inbox: dict, task: str = "", item_tags=None) -> dict[str, list[str]] |
     ):
         for group, words in groups.items():
             for value in words:
-                word = "-".join(str(value).split())[:_TAG_LIMIT]
+                text = str(value) if group in CASED_GROUPS else str(value).lower()
+                word = "-".join(text.split())[:_TAG_LIMIT]
                 if not word or word in out.get(group, ()) or count >= _TAGS:
                     continue
                 out.setdefault(group, []).append(word)
