@@ -24,7 +24,7 @@ import aiohttp
 
 from config import get_inbox_cfg, task_title
 from pipeline import Citation, Item, MemoryParagraph, PushContext, Target
-from push.feedback import FEEDBACK_OFFER, record_sent
+from push.feedback import FEEDBACK_OFFER, KEY_PREFIX, record_sent
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +89,7 @@ def _endpoint(cfg: dict) -> tuple[str, str, str]:
 
 def message_key(task: str, ident: str) -> str:
     """A stable key per task and item: a re-post of the same item replaces the earlier message."""
-    return "pb-" + hashlib.sha256(f"{task}\n{ident}".encode()).hexdigest()[:40]
+    return KEY_PREFIX + hashlib.sha256(f"{task}\n{ident}".encode()).hexdigest()[:40]
 
 
 def _cut_bytes(text: str, limit: int) -> str:

@@ -8,8 +8,10 @@ note), so curation and summaries alike can be judged. Each message is logged whe
 (`<state_dir>/feedback/sent.jsonl`: its key with the task, item or topic behind it and the
 text shown), since the key alone is a hash. At the start of a run `collect_feedback`
 reads the inbox's `GET /feedback?after=<seq>` for every inbox server the config posts to
-and appends each answer, joined with its sent entry, to `<state_dir>/feedback/answers.jsonl`.
-The cursor is the highest `seq` already in that file for the server. Nothing reads the answers yet: they are collected for later use.
+and adds each answer to one of paperboy's own messages, joined with its sent entry, to
+`<state_dir>/feedback/answers.jsonl`, one answer per message (a later one replaces it).
+The cursor per server lives in `cursor.json`, apart from the answers, so `answers.jsonl` is a
+to-do list: an answer is deleted from it once acted on, and isn't collected again.
 """
 
 import hashlib
@@ -27,6 +29,9 @@ log = logging.getLogger(__name__)
 FEEDBACK_OFFER = {"choices": ["like", "dislike"], "note": True}
 SENT_FILE = "sent.jsonl"
 ANSWERS_FILE = "answers.jsonl"
+CURSOR_FILE = "cursor.json"
+# Every message key paperboy posts starts with this; answers to other publishers' messages are skipped.
+KEY_PREFIX = "pb-"
 # Sent entries older than this are dropped: an answer to an older message arrives unjoined.
 SENT_KEEP_DAYS = 60
 _PAGE = 500
@@ -105,36 +110,70 @@ async def _read_server(
         after = max(int(r["seq"]) for r in page)
 
 
+def _read_cursor(feedback_dir: pathlib.Path, answers: list[dict]) -> dict[str, int]:
+    """The highest `seq` read per server; before `cursor.json` existed, the highest collected."""
+    try:
+        data = json.loads((feedback_dir / CURSOR_FILE).read_text(encoding="utf-8"))
+        return {str(sid): int(seq) for sid, seq in data.items()}
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError, AttributeError) as exc:
+        log.warning("Could not read the feedback cursor, starting from the answers: %s", exc)
+    cursor: dict[str, int] = {}
+    for answer in answers:
+        if sid := answer.get("server"):
+            cursor[sid] = max(cursor.get(sid, 0), int(answer.get("seq") or 0))
+    return cursor
+
+
+def _write(path: pathlib.Path, text: str) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+
+
 async def collect_feedback(
     session: aiohttp.ClientSession, config: dict, feedback_dir: pathlib.Path
 ) -> int:
-    """Append the inbox's new answers to `answers.jsonl`. Returns how many arrived.
+    """Add the inbox's new answers to paperboy's messages to `answers.jsonl`. Returns how many.
 
-    Failures are logged and skipped: feedback never holds a run back.
+    An answer replaces an earlier one to the same message. Failures are logged and skipped:
+    feedback never holds a run back.
     """
     answers_path = feedback_dir / ANSWERS_FILE
     answers = _read_jsonl(answers_path)
+    cursor = _read_cursor(feedback_dir, answers)
     sent = _read_jsonl(feedback_dir / SENT_FILE)
     if sent:
         sent = _prune_sent(feedback_dir, sent)
     by_key = {e["key"]: e for e in sent if e.get("key")}
 
     total = 0
+    read_any = False
     for sid, (url, token) in _servers(config).items():
-        after = max((int(a["seq"]) for a in answers if a.get("server") == sid), default=0)
         try:
-            records = await _read_server(session, url, token, after)
+            records = await _read_server(session, url, token, cursor.get(sid, 0))
         except (aiohttp.ClientError, TimeoutError, RuntimeError, KeyError, ValueError) as exc:
             log.warning("Could not read feedback from %s: %s", url, exc)
             continue
         if not records:
             continue
+        read_any = True
+        cursor[sid] = max(cursor.get(sid, 0), *(int(r["seq"]) for r in records))
+        for record in records:
+            if not str(record.get("key") or "").startswith(KEY_PREFIX):
+                continue
+            answers = [
+                a
+                for a in answers
+                if (a.get("server"), a.get("message")) != (sid, record.get("message"))
+            ]
+            answers.append({"server": sid, **record, "sent": by_key.get(record.get("key"))})
+            total += 1
+    if read_any:
         feedback_dir.mkdir(parents=True, exist_ok=True)
-        with answers_path.open("a", encoding="utf-8") as f:
-            for record in records:
-                entry = {"server": sid, **record, "sent": by_key.get(record.get("key"))}
-                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-        total += len(records)
+        _write(answers_path, "".join(json.dumps(a, ensure_ascii=False) + "\n" for a in answers))
+        _write(feedback_dir / CURSOR_FILE, json.dumps(cursor, indent=2) + "\n")
     if total:
         log.info("Collected %d feedback answer(s) into %s", total, answers_path)
     return total

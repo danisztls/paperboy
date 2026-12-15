@@ -9,17 +9,23 @@ from datetime import UTC, datetime, timedelta
 
 import aiohttp
 
-from push.feedback import ANSWERS_FILE, SENT_FILE, collect_feedback, record_sent
+from push.feedback import ANSWERS_FILE, CURSOR_FILE, SENT_FILE, collect_feedback, record_sent
 
 INBOX = "https://inbox.example"
 FEEDBACK = re.compile(rf"^{re.escape(INBOX)}/feedback\?.*$")
 CONFIG = {"inbox": {"url": INBOX, "token": "inb_test"}, "tasks": []}
 
 
-def _record(seq: int, key: str, choice: str | None = "like", note: str | None = None) -> dict:
+def _record(
+    seq: int,
+    key: str,
+    choice: str | None = "like",
+    note: str | None = None,
+    message: str | None = None,
+) -> dict:
     return {
         "seq": seq,
-        "message": f"m{seq}",
+        "message": message or f"m{seq}",
         "channel": "news",
         "key": key,
         "title": "T",
@@ -98,3 +104,64 @@ async def test_old_sent_entries_are_dropped(mock_http, tmp_path):
     assert [
         json.loads(line)["key"] for line in (tmp_path / SENT_FILE).read_text().splitlines()
     ] == ["pb-new"]
+
+
+async def test_answers_to_other_publishers_are_skipped_but_read_past(mock_http, tmp_path):
+    mock_http.get(
+        FEEDBACK,
+        payload={"feedback": [_record(1, "pb-a"), _record(2, "other-test")], "more": False},
+    )
+    async with aiohttp.ClientSession() as session:
+        assert await collect_feedback(session, CONFIG, tmp_path) == 1
+    assert [a["key"] for a in _answers(tmp_path)] == ["pb-a"]
+    assert list(json.loads((tmp_path / CURSOR_FILE).read_text()).values()) == [2]
+
+
+async def test_a_later_answer_replaces_the_earlier_one_to_the_same_message(mock_http, tmp_path):
+    mock_http.get(
+        FEEDBACK,
+        payload={
+            "feedback": [
+                _record(1, "pb-a", message="m1"),
+                _record(2, "pb-b", message="m2"),
+                _record(3, "pb-a", None, "a note", message="m1"),
+            ],
+            "more": False,
+        },
+    )
+    async with aiohttp.ClientSession() as session:
+        assert await collect_feedback(session, CONFIG, tmp_path) == 3
+    answers = _answers(tmp_path)
+    assert [(a["message"], a["note"]) for a in answers] == [("m2", None), ("m1", "a note")]
+
+
+async def test_an_answer_deleted_once_acted_on_is_not_collected_again(mock_http, tmp_path):
+    mock_http.get(FEEDBACK, payload={"feedback": [_record(7, "pb-a")], "more": False})
+    async with aiohttp.ClientSession() as session:
+        await collect_feedback(session, CONFIG, tmp_path)
+        (tmp_path / ANSWERS_FILE).write_text("")  # acted on
+        mock_http.get(FEEDBACK, payload={"feedback": [], "more": False})
+        await collect_feedback(session, CONFIG, tmp_path)
+    afters = [
+        call.kwargs["params"]["after"]
+        for (method, url), calls in mock_http.requests.items()
+        for call in calls
+        if method == "GET"
+    ]
+    assert afters == ["0", "7"]
+
+
+async def test_without_a_cursor_file_the_answers_give_the_cursor(mock_http, tmp_path):
+    mock_http.get(FEEDBACK, payload={"feedback": [_record(3, "pb-a")], "more": False})
+    async with aiohttp.ClientSession() as session:
+        await collect_feedback(session, CONFIG, tmp_path)
+        (tmp_path / CURSOR_FILE).unlink()
+        mock_http.get(FEEDBACK, payload={"feedback": [], "more": False})
+        await collect_feedback(session, CONFIG, tmp_path)
+    afters = [
+        call.kwargs["params"]["after"]
+        for (method, url), calls in mock_http.requests.items()
+        for call in calls
+        if method == "GET"
+    ]
+    assert afters == ["0", "3"]
