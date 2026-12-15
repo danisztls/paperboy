@@ -7,6 +7,9 @@ A single cap reads as a target, so every text swells toward it. Instead the mode
 the floor and may go past it, up to the ceiling, only for sentences that each add something
 the reader would otherwise miss. It names what each of those sentences adds in `additions`,
 which is kept in the eval log (never shown to the reader), so the extra length can be judged.
+
+Text nobody wrote to a budget (a feed's own description, shown when there is no summary) is
+cut to its lead with `lead`, at the summary's ceiling.
 """
 
 from typing import NamedTuple
@@ -22,6 +25,7 @@ class Budget(NamedTuple):
 SUMMARY = Budget(600, 1600)  # a feed entry's summary
 RELEASE_URGENT = Budget(300, 800)  # an urgent release alert
 RELEASE_DIGEST = Budget(500, 1500)  # one repo's release digest
+_SENTENCE_ENDS = (". ", "! ", "? ", ".\n", "!\n", "?\n")
 
 
 class Addition(BaseModel):
@@ -53,3 +57,18 @@ def directive(budget: Budget, field: str = "text") -> str:
 def additions_record(additions: list[Addition]) -> list[dict] | None:
     """`additions` as eval-log JSON, or None when the text stayed within its floor."""
     return [a.model_dump() for a in additions] or None
+
+
+def lead(text: str | None, limit: int = SUMMARY.ceiling) -> str | None:
+    """`text` cut to at most `limit` characters, at the last paragraph, sentence or word break
+    in its second half, ending in "…"; unchanged when it fits."""
+    if not text or len(text) <= limit:
+        return text
+    cut = text[: limit - 2]
+    half = limit // 2
+    for breaks in (("\n",), _SENTENCE_ENDS, (" ",)):
+        at = max(cut.rfind(b) for b in breaks)
+        if at >= half:
+            end = at + 1 if breaks is _SENTENCE_ENDS else at
+            return cut[:end].rstrip() + " …"
+    return cut.rstrip() + "…"

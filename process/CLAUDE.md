@@ -27,6 +27,8 @@ Between-pull-and-push processing stages.
 
 A single length cap reads as a target, so every text swells toward it. Instead a `Budget(floor, ceiling)` in characters: `directive(budget, field)` tells the model to aim for the floor and go past it, up to the ceiling, only for sentences that each add something the reader would otherwise miss, listing each such sentence in `additions` (`Addition(sentence, adds)`) with what it adds. `additions` never reaches the reader; it is kept in the eval log (`additions_record`, None when the text stayed within its floor) so the extra length can be judged. Budgets: `SUMMARY` (600/1600, feed summaries), `RELEASE_URGENT` (300/800, the triage's `UrgentRepo.summary`, whose `additions` ride in the triage's logged JSON), `RELEASE_DIGEST` (500/1500). `BudgetedText` (`text` + `additions`) is the structured answer for a call that writes one text.
 
+Text nobody wrote to a budget is cut with `lead(text, limit=SUMMARY.ceiling)`: at the last paragraph, sentence or word break in its second half, ending in "…". `tasks/feeds.select_items` applies it to a feed entry's own description when it is shown without a summary; curation still reads the whole description.
+
 ## `filter_heuristic.py` — regex-based filters
 
 Pure functions used by `pull/feed.py` during feed parsing:

@@ -20,6 +20,7 @@ from config import (
 from config.scope import layer_dict, resolve_scoped
 from pipeline import Citation, CoverageUpdate, CurateResult, Item, MemoryParagraph, PushContext
 from process.curate import curate_items
+from process.length import lead
 from process.summarize import summarize_items
 from pull.feed import RSSSource
 from tasks.context import RunContext
@@ -230,10 +231,11 @@ def _select_passing(
         passing = [it for it in curate_result.items if it.filter_pass is not False]
         if explain:
             passing = [
-                dc_replace(it, body=it.filter_reason or it.summary or it.body) for it in passing
+                dc_replace(it, body=it.filter_reason or it.summary or lead(it.body))
+                for it in passing
             ]
-        elif any(it.summary for it in passing):
-            passing = [dc_replace(it, body=it.summary or it.body) for it in passing]
+        else:
+            passing = [dc_replace(it, body=it.summary or lead(it.body)) for it in passing]
         memory_paragraphs = None
         if curate_result.coverage:
             known = set(ledger_ids)
@@ -257,7 +259,7 @@ def _select_passing(
             curate_result.cite_map,
             curate_result.coverage,
         )
-    passing = [dc_replace(it, body=it.summary or it.body) for it in all_new_items]
+    passing = [dc_replace(it, body=it.summary or lead(it.body)) for it in all_new_items]
     return passing, all_new_items, None, {}, None
 
 
