@@ -16,6 +16,10 @@ from pipeline import Citation, Item, MemoryParagraph, PushContext, Target
 
 log = logging.getLogger(__name__)
 
+# Seconds between webhook posts (Discord rate limits): items, and a digest's chunks.
+PACE_SECONDS = 2.0
+CHUNK_PACE_SECONDS = 1.0
+
 
 async def _post_webhook(
     session: aiohttp.ClientSession,
@@ -257,7 +261,7 @@ async def post_digest_to_discord(
     for theme in _split_themes(memory):
         for chunk in _build_digest_chunks(theme, cite_map):
             if not first:
-                await asyncio.sleep(1)
+                await asyncio.sleep(CHUNK_PACE_SECONDS)
             await post_text_to_discord(webhook_url, chunk, session)
             first = False
 
@@ -326,7 +330,7 @@ async def _push_each(items: list[Item], post_one) -> set[str]:
             await post_one(item)
             log.debug("[%s] Posted: %s", item.source, item.title[:80])
             if i < len(ordered) - 1:
-                await asyncio.sleep(2)
+                await asyncio.sleep(PACE_SECONDS)
         except Exception:
             log.error("Skipping entry %s due to post failure", item.id)
             if item.url:

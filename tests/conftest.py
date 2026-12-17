@@ -186,9 +186,11 @@ def fake_adapter() -> FakeLLMAdapter:
 
 
 @pytest.fixture(autouse=True)
-def _no_inbox_pacing(monkeypatch):
-    """Inbox posts are paced a second apart in production; tests don't wait."""
+def _no_pacing(monkeypatch):
+    """Inbox and Discord posts are paced apart in production; tests don't wait."""
     monkeypatch.setattr("push.inbox.PACE_SECONDS", 0)
+    monkeypatch.setattr("push.discord.PACE_SECONDS", 0)
+    monkeypatch.setattr("push.discord.CHUNK_PACE_SECONDS", 0)
 
 
 @pytest.fixture
