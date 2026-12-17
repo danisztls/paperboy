@@ -27,8 +27,10 @@ RSS and Digest tasks can carry a `curate` block: a plain-language description of
 about, which an LLM applies to each batch of items before anything is posted. Curated tasks also
 keep a **coverage ledger** — a running topic-keyed record of what has already been sent, fed back
 into the next call so a story that has been covered seven times has to clear a higher bar than one
-appearing for the first time. Dormant topics age out into monthly rollups, which stay around as
-background context. See [LLM curation](#llm-curation-rssdigest) for the config.
+appearing for the first time. Each topic keeps its last few instalments, dated, with the sources
+they came from. Each call sees the topics covered in the last days and the ones this batch's
+items match, plus matching topics from your other curated tasks as context. Dormant topics age
+out into monthly rollups, which stay around as background context. See [LLM curation](#llm-curation-rssdigest) for the config.
 
 ### Targets
 

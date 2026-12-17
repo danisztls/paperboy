@@ -9,13 +9,15 @@ import unicodedata
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 
-from pipeline import CoverageUpdate, Item
+from pipeline import Citation, CoverageUpdate, Item
 from util import utc_now_iso
 
 log = logging.getLogger(__name__)
 
-LEDGER_ACTIVE_DAYS = 21  # topics dormant longer than this leave the active ledger
-LEDGER_MAX_TOPICS = 60  # hard cap on the active ledger (most-recently-seen kept)
+LEDGER_ACTIVE_DAYS = 60  # topics dormant longer than this leave the active ledger
+LEDGER_MAX_TOPICS = 200  # hard cap on the active ledger (most-recently-seen kept)
+LOG_MAX_ENTRIES = 6  # dated instalments kept per topic
+LOG_TEXT_MAX = 400  # chars kept per instalment
 ROLLUP_MAX_MONTHS = 6  # months of aged backdrop retained
 ROLLUP_MAX_PER_PERIOD = 15  # top topics kept per month bucket (by frequency)
 
@@ -36,15 +38,43 @@ def topic_id(update: CoverageUpdate, known: Iterable[str]) -> str:
     return _slugify(update.label)
 
 
+def _log_entry(update: CoverageUpdate, now_iso: str, cite_map: dict[int, Citation] | None) -> dict:
+    """One dated instalment: what was new (the delta, or the state for a new topic) and its sources."""
+    text = (update.update or update.state or "").strip()
+    if len(text) > LOG_TEXT_MAX:
+        text = text[:LOG_TEXT_MAX].rstrip() + "…"
+    sources: list[str] = []
+    urls: list[str] = []
+    for gid in update.citations:
+        cite = (cite_map or {}).get(gid)
+        if cite is None:
+            continue
+        if cite.source and cite.source not in sources:
+            sources.append(cite.source)
+        if cite.url and cite.url not in urls:
+            urls.append(cite.url)
+    entry: dict = {"at": now_iso, "text": text}
+    if sources:
+        entry["sources"] = sources
+    if urls:
+        entry["urls"] = urls
+    return entry
+
+
 def apply_coverage(
-    prev_coverage: dict, coverage: list[CoverageUpdate] | None, now_iso: str
+    prev_coverage: dict,
+    coverage: list[CoverageUpdate] | None,
+    now_iso: str,
+    cite_map: dict[int, Citation] | None = None,
 ) -> dict:
     """Update the coverage state: an active topic ledger + aged month rollups.
 
     This run's updates upsert into the active ledger — each continues an existing topic
     (bumping `frequency`, refreshing `state`/`last_seen`) or creates one (id = slug of the
     label; a colliding slug merges in). Code owns frequency/timestamps so the trajectory
-    bar reads a real count. Topics dormant past LEDGER_ACTIVE_DAYS leave the active ledger
+    bar reads a real count. Each touch appends a dated instalment to the topic's `log` (its
+    text and the sources cited, last LOG_MAX_ENTRIES kept), so the curator sees how a topic
+    moved, not only where it stands. Topics dormant past LEDGER_ACTIVE_DAYS leave the active ledger
     and fold into per-month `rollups` buckets (the long-horizon, cutoff-gap backdrop):
     each bucket keeps the top ROLLUP_MAX_PER_PERIOD topics by frequency, and the most
     recent ROLLUP_MAX_MONTHS buckets are retained. Returns ``{"ledger": [...], "rollups": [...]}``.
@@ -60,6 +90,9 @@ def apply_coverage(
         entry["state"] = u.state
         entry["last_seen"] = now_iso
         entry["frequency"] = int(entry.get("frequency", 0)) + 1
+        log_entries = list(entry.get("log", []))
+        log_entries.append(_log_entry(u, now_iso, cite_map))
+        entry["log"] = log_entries[-LOG_MAX_ENTRIES:]
 
     cutoff = datetime.now(UTC) - timedelta(days=LEDGER_ACTIVE_DAYS)
 
@@ -155,6 +188,7 @@ def build_feed_task_state(
     prev_coverage: dict,
     coverage: list[CoverageUpdate] | None,
     task_name: str,
+    cite_map: dict[int, Citation] | None = None,
 ) -> dict:
     """Merge per-feed state, update the coverage ledger; returns the task_state dict."""
     now_iso = utc_now_iso()
@@ -181,7 +215,7 @@ def build_feed_task_state(
 
     new_task_state: dict = {"feeds": new_feeds_state}
     if has_curate:
-        cov = apply_coverage(prev_coverage, coverage, now_iso)
+        cov = apply_coverage(prev_coverage, coverage, now_iso, cite_map)
         new_task_state["coverage"] = cov
         if coverage:
             log.info(

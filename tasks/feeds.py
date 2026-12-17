@@ -29,6 +29,7 @@ from pipeline import (
 )
 from process.curate import curate_items
 from process.length import lead
+from process.recall import select_ledger, select_related
 from process.summarize import summarize_items
 from pull.feed import RSSSource
 from tasks.context import RunContext
@@ -314,6 +315,17 @@ def _select_passing(
     return passing, all_new_items, None, {}, None
 
 
+def _other_topics(state: dict, task_name: str) -> list[tuple[str, dict]]:
+    """Every other task's active coverage topics, as (task name, topic)."""
+    return [
+        (name, entry)
+        for name, ts in state.get("tasks", {}).items()
+        if name != task_name and isinstance(ts, dict)
+        for entry in (ts.get("coverage") or {}).get("ledger", [])
+        if entry.get("id")
+    ]
+
+
 async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dict:
     """Pull RSS feeds, optionally summarize/curate, push to the task's targets. Returns {task_name: task_state}."""
     task_name = task_cfg["name"]
@@ -364,8 +376,9 @@ async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dic
                 curate_cfg,
                 ctx.llm.curate,
                 language=curate_cfg.get("language") or ctx.language,
-                ledger=prev_coverage.get("ledger") or None,
+                ledger=select_ledger(prev_coverage.get("ledger", []), all_new_items) or None,
                 rollups=prev_coverage.get("rollups") or None,
+                related=select_related(_other_topics(state, task_name), all_new_items) or None,
                 collector=ctx.collector,
                 analysis=ctx.analysis,
                 task_name=task_name,
@@ -402,6 +415,7 @@ async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dic
                 prev_coverage=prev_coverage,
                 coverage=coverage,
                 task_name=task_name,
+                cite_map=cite_map,
             )
         }
 

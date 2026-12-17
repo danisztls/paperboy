@@ -72,6 +72,10 @@ async def test_curate_happy(mock_http, fake_adapter, tmp_path):
     assert len(ledger) == 1
     assert "Cat news today" in ledger[0]["state"]
     assert ledger[0]["frequency"] == 1
+    # The instalment is logged with the source of the item it cites.
+    ((entry,),) = [ledger[0]["log"]]
+    assert entry["sources"] == ["Example"]
+    assert entry["urls"] == ["https://example.com/posts/1"]
 
 
 async def test_curate_dedup(mock_http, fake_adapter, tmp_path):

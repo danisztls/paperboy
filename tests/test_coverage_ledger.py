@@ -6,7 +6,7 @@
 from datetime import UTC, datetime, timedelta
 
 from pipeline import Citation, CoverageUpdate, CurateResult, Item
-from tasks.feed_state import LEDGER_ACTIVE_DAYS, apply_coverage
+from tasks.feed_state import LEDGER_ACTIVE_DAYS, LOG_MAX_ENTRIES, apply_coverage
 from tasks.feeds import _select_passing
 
 # Dynamic so seeded/continued topics land inside the LEDGER_ACTIVE_DAYS window
@@ -188,3 +188,40 @@ def test_a_digest_topic_says_why_from_the_reasons_of_the_items_it_cites():
     assert memory[0].details[0].text == "Rate cut hits loans."
     assert memory[1].details[0].text == "- A: Rate cut hits loans.\n- C: Markets moved."
     assert [d.label for d in memory[2].details] == ["Ledger"]  # a failed item gives no reason
+
+
+def test_each_touch_logs_a_dated_instalment_with_its_sources():
+    """The ledger overwrote `state` on every touch, so the curator judged a topic's trajectory
+    from one snapshot. Each touch now logs what was new, when, and from which sources."""
+    cite_map = {
+        0: Citation("G1", "https://g1.example/a"),
+        1: Citation("Reuters", "https://reuters.example/b"),
+    }
+    first = apply_coverage({}, [_cu(None, "Selic", "Cut to 14%.", citations=[0])], NOW, cite_map)
+    update = CoverageUpdate(
+        continues="selic",
+        label="Selic",
+        state="Cut to 14%, then 13.5%.",
+        citations=[0, 1],
+        update="Cut again to 13.5%.",
+    )
+    later = datetime.now(UTC).isoformat()
+    e = apply_coverage(first, [update], later, cite_map)["ledger"][0]
+    assert e["log"] == [
+        {"at": NOW, "text": "Cut to 14%.", "sources": ["G1"], "urls": ["https://g1.example/a"]},
+        {
+            "at": later,
+            "text": "Cut again to 13.5%.",  # the delta, not the folded state
+            "sources": ["G1", "Reuters"],
+            "urls": ["https://g1.example/a", "https://reuters.example/b"],
+        },
+    ]
+    assert e["state"] == "Cut to 14%, then 13.5%."
+
+
+def test_the_log_keeps_only_the_latest_instalments():
+    cov: dict = {}
+    for n in range(LOG_MAX_ENTRIES + 2):
+        cov = apply_coverage(cov, [_cu("t", "T", f"state {n}")], NOW)
+    log = cov["ledger"][0]["log"]
+    assert [x["text"] for x in log] == [f"state {n}" for n in range(2, LOG_MAX_ENTRIES + 2)]

@@ -12,6 +12,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from pipeline import Citation, CoverageUpdate, CurateResult, Item
+from process.recall import render_topic
 from providers.llm.base import LLMAdapter, ModelHandle
 
 log = logging.getLogger(__name__)
@@ -95,13 +96,12 @@ def _resolve_model_reasoning(filter_cfg, global_model, reasoning):
 
 def _format_ledger(ledger: list[dict]) -> str:
     """Render the coverage ledger as compact lines the model can match + reference."""
-    lines = []
-    for e in ledger:
-        lines.append(
-            f"- id={e['id']} | freq={e.get('frequency', 1)} | last={str(e.get('last_seen', ''))[:10]} | {e.get('label', '')}\n"
-            f"    {e.get('state', '')}"
-        )
-    return "\n".join(lines)
+    return "\n".join(render_topic(e) for e in ledger)
+
+
+def _format_related(related: list[tuple[str, dict]]) -> str:
+    """Render other tasks' matching topics, each tagged with the task that covered it."""
+    return "\n".join(render_topic(e, task=task) for task, e in related)
 
 
 def _format_rollups(rollups: list[dict]) -> str:
@@ -119,6 +119,7 @@ def _build_curate_instructions(
     language: str,
     ledger: list[dict] | None,
     rollups: list[dict] | None = None,
+    related: list[tuple[str, dict]] | None = None,
     extra_instructions: str | None,
     explain: bool,
 ) -> str:
@@ -132,11 +133,24 @@ def _build_curate_instructions(
         prefix += (
             "## Coverage ledger (topics already sent to readers — DO NOT re-report)\n"
             f"Today is {today}. "
-            "Each line is a topic already covered: `id` (reference it when continuing the topic), "
-            "`freq` (how many times it has been covered), `last` (date last covered), the label, and "
-            "its latest known state. Use the ledger for Step 2 (dedup + escalating-trajectory) and "
+            "Each entry is a topic already covered: `id` (reference it when continuing the topic), "
+            "`freq` (how many times it has been covered), `since` and `last` (dates first and last "
+            "covered), the label, its latest known state, then its most recent instalments, dated, "
+            "with the sources they came from — read them for the topic's trajectory. The ledger "
+            "shows this task's recent topics and the older ones that match this batch, not every "
+            "topic ever covered. Use the ledger for Step 2 (dedup + escalating-trajectory) and "
             "Step 3 (continuing vs new topics). Never cite a ledger topic as a source.\n\n"
             + _format_ledger(ledger)
+            + "\n\n"
+        )
+    if related:
+        prefix += (
+            "## Related coverage from other feeds (context only, NOT for dedup)\n"
+            "Topics your readers' OTHER feeds covered that match items in this batch, tagged with "
+            "the `task` that covered them. Use them only as background on what is already known "
+            "about a story. Do NOT dedup or apply the trajectory bar against them, and never "
+            "`continue` their ids — a story here that passes is a NEW topic for this feed.\n\n"
+            + _format_related(related)
             + "\n\n"
         )
     if rollups:
@@ -237,6 +251,7 @@ async def curate_entries(
     language: str = "EN-US",
     ledger: list[dict] | None = None,
     rollups: list[dict] | None = None,
+    related: list[tuple[str, dict]] | None = None,
     adapter: LLMAdapter,
     extra_instructions: str | None = None,
     reasoning: bool | str | dict = False,
@@ -259,6 +274,7 @@ async def curate_entries(
         language=language,
         ledger=ledger,
         rollups=rollups,
+        related=related,
         extra_instructions=extra_instructions,
         explain=explain,
     )
@@ -292,6 +308,7 @@ async def curate_entries_agentic(
     language: str = "EN-US",
     ledger: list[dict] | None = None,
     rollups: list[dict] | None = None,
+    related: list[tuple[str, dict]] | None = None,
     adapter: LLMAdapter,
     extra_instructions: str | None = None,
     reasoning: bool | str | dict = False,
@@ -318,6 +335,7 @@ async def curate_entries_agentic(
         language=language,
         ledger=ledger,
         rollups=rollups,
+        related=related,
         extra_instructions=extra_instructions,
         explain=explain,
     )
@@ -464,6 +482,7 @@ async def curate_items(
     language: str = "EN-US",
     ledger: list[dict] | None = None,
     rollups: list[dict] | None = None,
+    related: list[tuple[str, dict]] | None = None,
     collector=None,
     analysis: bool = False,
     task_name: str | None = None,
@@ -515,6 +534,7 @@ async def curate_items(
         language=language,
         ledger=ledger,
         rollups=rollups,
+        related=related,
         adapter=handle.adapter,
         extra_instructions=effective_cfg.get("instructions") or None,
         reasoning=handle.reasoning_for(analysis),
