@@ -1,6 +1,14 @@
 # tests/
 
-Pipeline + helper test suite (~21 tests, ~0.3s). Run with `uv run pytest`.
+Pipeline + helper test suite (~360 tests, ~2s). Run with `uv run pytest`.
+
+## Cost
+
+Every test justifies itself and its cost: its reason (the bug it guards, the contract it pins) against its time. A test that is slow and adds little (a duplicate of another, a change-detector on a tuned constant or exact string, a shape the type checker already gives) is cut down or deleted, not kept for coverage. Fast basic tests run in a few ms; a test past ~50 ms needs a reason. Sweep a handful of cases, not hundreds.
+
+What each test costs is recorded by `tests/ledger.py`, a pytest plugin loaded on every run (`addopts` in `pyproject.toml`): `test-times.json` (per test: last `ms` including fixtures, `mean`, `runs`, `at`) and `test-runs.jsonl` (one line per run: count, failures, wall time, ten slowest), both gitignored at the main checkout's root. The slowest by mean: `jq -r 'to_entries | sort_by(-.value.mean)[:15][] | "\(.value.mean)ms \(.key)"' test-times.json`.
+
+Slowness from production waits is a harness gap, not the test's cost: pacing sleeps are module constants (`push.inbox.PACE_SECONDS`, `push.discord.PACE_SECONDS` / `CHUNK_PACE_SECONDS`) zeroed by the autouse `_no_pacing` fixture. A new wait goes the same way.
 
 ## Approach
 

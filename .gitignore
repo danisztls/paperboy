@@ -3,3 +3,6 @@ __pycache__/
 *.py[co]
 benchmark/results
 benchmark/config.yaml
+# every test run, by tests/ledger.py: local counts, not source
+test-runs.jsonl
+test-times.json
