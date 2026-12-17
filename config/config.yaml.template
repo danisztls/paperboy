@@ -148,7 +148,8 @@ tasks:
     #                        # default: true for digest tasks, false for RSS/embed tasks
     #                        # per-feed 'summarize' overrides this task-level default
     # summarize:             # long form: 'true' is implicit when using extra options
-    #   language: "PT-BR"   # optional — override language for summaries (falls back to curate.language or EN-US)
+    #   language: "PT-BR"   # optional — language for summaries: feed → task → the task's curate.language
+    #                       # (task, then global, when set) → otherwise the summary mirrors the source
     #   instructions: "Ignore marketing claims and focus on what was demonstrated/proved."  # optional
     #   languages: [en]     # optional — preferred YouTube transcript languages (overrides global summarize.languages)
     pull:

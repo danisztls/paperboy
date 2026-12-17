@@ -170,12 +170,20 @@ async def _summarize_stage(
     fetch_map: dict[str, object],
     ctx: RunContext,
     task_summarize,
+    curate_language: str | None = None,
 ) -> list[Item]:
-    """Build per-item summarize config and run summarize_items; returns updated items."""
+    """Build per-item summarize config and run summarize_items; returns updated items.
+
+    A summary's language is the feed's `summarize.language`, else the task's, else
+    `curate_language` (the task's explicitly set curate language, so its summaries, ledger
+    and digest share one language and items match ledger topics by their words), else
+    none: the summary mirrors the source.
+    """
     cfg_by_id: dict[str, tuple[str | None, str | None]] = {}
     languages_by_id: dict[str, list[str]] = {}
     global_languages = (ctx.config.get("summarize") or {}).get("languages")
     task_languages = task_summarize.get("languages") if isinstance(task_summarize, dict) else None
+    task_lang = task_summarize.get("language") if isinstance(task_summarize, dict) else None
     for fc in feed_cfgs:
         url = fc["url"]
         if fetch_map.get(url) is None:
@@ -184,12 +192,9 @@ async def _summarize_stage(
         active = feed_summarize if feed_summarize is not None else task_summarize
         if not active:
             continue
-        if isinstance(active, dict):
-            sum_lang = active.get("language")  # None → LLM mirrors content's language
-            sum_instructions = active.get("instructions")
-        else:
-            sum_lang = None
-            sum_instructions = None
+        feed_lang = feed_summarize.get("language") if isinstance(feed_summarize, dict) else None
+        sum_lang = feed_lang or task_lang or curate_language  # None → mirrors the source
+        sum_instructions = active.get("instructions") if isinstance(active, dict) else None
         # Preferred YouTube transcript languages: feed → task → global.
         feed_languages = (
             feed_summarize.get("languages") if isinstance(feed_summarize, dict) else None
@@ -315,6 +320,14 @@ def _select_passing(
     return passing, all_new_items, None, {}, None
 
 
+def _explicit_curate_language(curate_cfg: dict | None, config: dict) -> str | None:
+    """The language a curated task's curation writes in, when set (task, then global);
+    None for an uncurated task or one left on the EN-US default."""
+    if not curate_cfg:
+        return None
+    return curate_cfg.get("language") or (config.get("curate") or {}).get("language") or None
+
+
 def _other_topics(state: dict, task_name: str) -> list[tuple[str, dict]]:
     """Every other task's active coverage topics, as (task name, topic)."""
     return [
@@ -365,7 +378,13 @@ async def process_feed_task(task_cfg: dict, state: dict, ctx: RunContext) -> dic
         # --- Summarize ---
         if all_new_items:
             all_new_items = await _summarize_stage(
-                all_new_items, items_per_feed, feed_cfgs, fetch_map, ctx, task_summarize
+                all_new_items,
+                items_per_feed,
+                feed_cfgs,
+                fetch_map,
+                ctx,
+                task_summarize,
+                curate_language=_explicit_curate_language(curate_cfg, ctx.config),
             )
 
         # --- Curate ---
