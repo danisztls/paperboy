@@ -337,7 +337,6 @@ async def test_an_urgent_inbox_message_keeps_the_lines_it_was_flagged_for(mock_h
     async with aiohttp.ClientSession() as session:
         await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
     (sent,) = [c.kwargs["json"] for c in mock_http.requests[("POST", URL(f"{INBOX}/releases"))]]
-    changelog, extra = sent["details"]
+    (changelog,) = sent["details"]  # the sentences past the floor stay in the eval log
     assert changelog["label"] == "Changelog" and changelog["text"].startswith("v2\n- ")
     assert "CVE-2026-1" in changelog["text"] and changelog["text"].count("\n- ") == 1
-    assert extra["label"] == "Length" and "- Upgrade now.\n  adds: What to do." in extra["text"]

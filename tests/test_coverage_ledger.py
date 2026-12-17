@@ -5,7 +5,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from pipeline import CoverageUpdate, CurateResult
+from pipeline import Citation, CoverageUpdate, CurateResult, Item
 from tasks.feed_state import LEDGER_ACTIVE_DAYS, apply_coverage
 from tasks.feeds import _select_passing
 
@@ -158,3 +158,33 @@ def test_digest_topics_carry_the_ledger_id_they_get():
         "\n\nState now:\nTalks resumed."
     )
     assert memory[1].details[0].text.startswith("New topic `eleicao-2026`, first covered now.")
+
+
+def test_a_digest_topic_says_why_from_the_reasons_of_the_items_it_cites():
+    """A digest topic had only its ledger history as details; the reader asked why it was sent.
+    Its "Why" is the curate reason of each cited item, by source when several differ."""
+
+    def item(n, source, reason, passes=True):
+        url = f"https://example.org/{n}"
+        it = Item(id=url, title=f"T{n}", source=source, url=url)
+        it.filter_pass, it.filter_reason = passes, reason
+        return it
+
+    items = [
+        item(1, "A", "Rate cut hits loans."),
+        item(2, "B", "Rate cut hits loans."),
+        item(3, "C", "Markets moved."),
+        item(4, "D", "Off topic.", passes=False),
+    ]
+    cite_map = {i: Citation(it.source, it.url) for i, it in enumerate(items)}
+    coverage = [
+        CoverageUpdate(continues=None, label="Selic", state="Cut.", citations=[0]),
+        CoverageUpdate(continues=None, label="Selic 2", state="Cut.", citations=[0, 1, 2]),
+        CoverageUpdate(continues=None, label="Other", state="s", citations=[3]),
+    ]
+    result = CurateResult(items=items, coverage=coverage, cite_map=cite_map)
+    _, _, memory, _, _ = _select_passing(result, [], explain=False)
+    assert [d.label for d in memory[0].details] == ["Why", "Ledger"]
+    assert memory[0].details[0].text == "Rate cut hits loans."
+    assert memory[1].details[0].text == "- A: Rate cut hits loans.\n- C: Markets moved."
+    assert [d.label for d in memory[2].details] == ["Ledger"]  # a failed item gives no reason

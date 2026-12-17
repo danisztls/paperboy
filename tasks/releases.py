@@ -16,8 +16,6 @@ from datetime import UTC, datetime
 
 from config import get_release_cfgs, parse_period, task_title
 from pipeline import Detail, Item
-from process import length
-from process.details import additions_lines
 from process.releases import summarize_digest, triage
 from pull.release import fetch_releases, selected
 from push.inbox import tag_groups
@@ -135,10 +133,6 @@ async def _urgent_items(
         pending = repos[u.repo]["pending"]
         entry = pending[max(idx for _, idx, _ in spots)]
         details = [_changelog(pending, {(idx, li) for r, idx, li in spots if r == u.repo})]
-        if extra := additions_lines(
-            [a.model_dump() for a in u.additions], length.RELEASE_URGENT.floor
-        ):
-            details.append(Detail("Length", "\n".join(extra)))
         items.append(
             Item(
                 id=f"{name}:{u.repo}:{entry['tag']}",

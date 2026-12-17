@@ -230,6 +230,25 @@ def _ledger_detail(tid: str, update: CoverageUpdate, entry: dict | None) -> Deta
     return Detail("Ledger", f"{head}\n\nState now:\n{update.state.strip()}")
 
 
+def _why_detail(
+    citations: list[int], cite_map: dict[int, Citation], by_url: dict[str, Item]
+) -> Detail | None:
+    """Why a digest topic was sent: the curate reason of each item it cites, by source when
+    there are several. None when none of them has one."""
+    reasons: list[tuple[str, str]] = []
+    for gid in citations:
+        cite = cite_map.get(gid)
+        item = by_url.get(cite.url) if cite and cite.url else None
+        reason = (item.filter_reason or "").strip() if item else ""
+        if reason and all(r != reason for _, r in reasons):
+            reasons.append((cite.source, reason))
+    if not reasons:
+        return None
+    if len(reasons) == 1:
+        return Detail("Why", reasons[0][1])
+    return Detail("Why", "\n".join(f"- {source}: {reason}" for source, reason in reasons))
+
+
 def _select_passing(
     curate_result: CurateResult | None,
     all_new_items: list[Item],
@@ -247,8 +266,8 @@ def _select_passing(
     (passing, all_annotated, memory_paragraphs, cite_map, coverage). The digest briefing
     (memory_paragraphs) is derived from this run's coverage updates, one paragraph per
     topic, each carrying the ledger id `apply_coverage` will give it (`ledger` is the active
-    ledger, before this run) and a "Ledger" detail: whether the topic is new, and if not, its
-    history and full latest state."""
+    ledger, before this run) and its details: "Why", the curate reasons of the items it cites,
+    then "Ledger", whether the topic is new, and if not, its history and full latest state."""
     if curate_result is not None:
         passing = [it for it in curate_result.items if it.filter_pass is not False]
         if explain:
@@ -261,6 +280,7 @@ def _select_passing(
         memory_paragraphs = None
         if curate_result.coverage:
             entries = {e["id"]: e for e in ledger if e.get("id")}
+            by_url = {it.url: it for it in passing if it.url}
             known = set(entries)
             memory_paragraphs = []
             for c in curate_result.coverage:
@@ -273,7 +293,14 @@ def _select_passing(
                         section=c.section,
                         topic=tid,
                         label=c.label,
-                        details=(_ledger_detail(tid, c, entries.get(tid)),),
+                        details=tuple(
+                            d
+                            for d in (
+                                _why_detail(c.citations, curate_result.cite_map, by_url),
+                                _ledger_detail(tid, c, entries.get(tid)),
+                            )
+                            if d
+                        ),
                     )
                 )
         return (

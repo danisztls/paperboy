@@ -11,7 +11,6 @@ from dataclasses import replace as dc_replace
 from pipeline import Item
 from process import length
 from process._vasco import fetch_content, fetch_content_with_title
-from process.details import summary_detail, with_details
 from providers.llm.base import LLMAdapter, ModelHandle
 
 log = logging.getLogger(__name__)
@@ -74,15 +73,15 @@ async def summarize_items(
     LLM mirror the content's language. `languages_by_id` maps item id → preferred
     YouTube transcript languages, passed to vascod (absent → vascod's default). Also fills Item.image with the article's
     og:image when the item had no image yet, piggybacking on the content fetch
-    vasco already performed. A summarized item gains a "Summary" detail (`process.details`): what
-    it was made from, the model, tokens and latency, and the sentences past the length floor.
+    vasco already performed. How a summary was made (model, tokens, latency, the sentences past
+    the length floor) goes to the eval capture only: it is no reason the reader needs.
     """
 
-    async def _get_content(e: Item) -> tuple[str, str | None, bool]:
+    async def _get_content(e: Item) -> tuple[str, str | None]:
         fetched = await fetch_content(e.url, languages=(languages_by_id or {}).get(e.id))
         if fetched:
-            return fetched[0], fetched[1], True
-        return e.body, None, False
+            return fetched[0], fetched[1]
+        return e.body, None
 
     if handle is None:
         log.error("Summarize skipped — summarize.model is not configured")
@@ -90,10 +89,10 @@ async def summarize_items(
 
     async def _fetch_and_summarize(
         e: Item,
-    ) -> tuple[Item, str | None, str | None, str | None, dict | None, bool]:
-        content, og_image, fetched = await _get_content(e)
+    ) -> tuple[Item, str | None, str | None, str | None, dict | None]:
+        content, og_image = await _get_content(e)
         if not content:
-            return e, None, None, None, None, False
+            return e, None, None, None, None
         trace: dict = {}
         try:
             summary = await summarize_entry(
@@ -109,7 +108,7 @@ async def summarize_items(
         except Exception as exc:
             log.error("summarize_entry failed for %s: %s", e.url, exc)
             summary = None
-        return e, content, summary, og_image, trace, fetched
+        return e, content, summary, og_image, trace
 
     def _dedup_key(e: Item) -> str:
         return e.url or f"__no_url__:{e.id}"
@@ -125,15 +124,9 @@ async def summarize_items(
 
     results = await asyncio.gather(*[_fetch_and_summarize(e) for e in unique])
 
-    by_key: dict[str, tuple[str | None, str | None, object]] = {}
-    for e, content, summary, og_image, trace, fetched in results:
-        source = "the fetched content" if fetched else "the feed's description"
-        detail = (
-            summary_detail(trace, f"{source} ({len(content):,} characters)", length.SUMMARY.floor)
-            if summary and content
-            else None
-        )
-        by_key[_dedup_key(e)] = (summary, og_image, detail)
+    by_key: dict[str, tuple[str | None, str | None]] = {}
+    for e, content, summary, og_image, trace in results:
+        by_key[_dedup_key(e)] = (summary, og_image)
         if collector and trace is not None:
             collector.record_summarization(
                 item_id=e.id,
@@ -153,11 +146,10 @@ async def summarize_items(
 
     updated: dict[str, Item] = {}
     for e in items:
-        summary, og_image, detail = by_key.get(_dedup_key(e), (None, None, None))
+        summary, og_image = by_key.get(_dedup_key(e), (None, None))
         fields: dict = {}
         if summary:
             fields["summary"] = summary
-            fields["meta"] = with_details(e.meta, detail)
         if og_image and not e.image:
             fields["image"] = og_image
         if fields:
