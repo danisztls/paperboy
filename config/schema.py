@@ -416,6 +416,7 @@ class _PullReleaseItem(BaseModel):
     name: str | None = None
     prereleases: bool = False
     match: str | None = None  # regex a tag must match
+    context: str | None = None  # how the reader uses it: what urgency and summaries weigh against
     instructions: str | None = None  # extra guidance for this repo's digest summary
     inbox: _FeedInbox | None = None  # tags for this repo's messages; priority/level for its digest
 

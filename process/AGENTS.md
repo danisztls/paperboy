@@ -19,8 +19,9 @@ Between-pull-and-push processing stages.
 
 ## `releases.py` — releases task LLM steps
 
-- `triage(groups, handle, criteria=)` — one `complete_structured` call (`Triage`: per repo the urgent `line_ids` and a summary) over this run's new lines, numbered across repos. `DEFAULT_URGENT` criteria unless `releases.urgent` is a string. Ids not offered for that repo are dropped; a failed call flags nothing (fail toward the digest).
-- `summarize_digest(project, lines, handle, instructions=)` — one `complete_structured` per repo (`length.BudgetedText`, budget `length.RELEASE_DIGEST`; `additions` to the eval log): a Markdown summary of its pending lines, breaking changes first. `None` on failure (the task then lists the raw lines).
+- `triage(groups, handle, criteria=, contexts=)` — one `complete_structured` call (`Triage`: per repo the urgent `line_ids` and a summary) over this run's new lines, numbered across repos, each repo's `context` (how the reader uses it) under its heading: a line is urgent only if it touches that use. `DEFAULT_URGENT` criteria unless `releases.urgent` is a string. Ids not offered for that repo are dropped, and ids echoed into a summary as `(6)` are removed (`_strip_ids`: they meant nothing to the reader); a failed call flags nothing (fail toward the digest).
+- `summarize_digest(project, lines, handle, context=, instructions=)` — one `complete_structured` per repo (`length.BudgetedText`, budget `length.RELEASE_DIGEST`; `additions` to the eval log): a Markdown summary of its pending lines, breaking changes first, no PR numbers (the full changelog is the message's detail). `None` on failure (the task then lists the raw lines).
+- Both write for a user of the project, not a contributor (`_PLAIN`, from inbox feedback that the summaries read worse than the changelog): a first TL;DR line on what it means for the reader and whether to act, plain words, internal names explained or left out, and with a `context`, what doesn't touch that use left out.
 - Both record to the collector as `summarize` calls (item id `<task>:triage` / `<task>:<project>`); both use the global summarize model.
 
 ## `length.py` — length budgets for LLM-written text

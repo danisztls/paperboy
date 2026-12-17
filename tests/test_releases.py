@@ -126,6 +126,28 @@ async def test_urgent_line_posts_now_and_leaves_digest(mock_http):
     assert out[NAME]["repos"][REPO]["pending"][0]["lines"] == []
 
 
+async def test_urgent_triage_weighs_context_and_hides_line_ids(mock_http):
+    """The repo's `context` reaches the triage under its heading, and line ids the model echoes
+    into its summary ("(0)") are removed: they meant nothing to the reader. PR numbers stay."""
+    prev = {
+        "last_digest": "2099-01-01T00:00:00+00:00",
+        "repos": {REPO: {"tags": ["v1"], "keys": ["pr:1", "pr:2"], "pending": []}},
+    }
+    mock_http.get(API, payload=[_rel("v2", BODY_2, day=2)])
+    mock_http.post(WEBHOOK_URL, status=204)
+    llm = FakeLLMAdapter()
+    summary = "Update to v2. A parser hole is patched (0) in (#3), see (2026)."
+    llm.queue_structured(Triage(urgent=[UrgentRepo(repo=REPO, line_ids=[0], summary=summary)]))
+    cfg = _cfg()
+    cfg["pull"][0]["release"]["context"] = "Parses untrusted files with it."
+    async with aiohttp.ClientSession() as session:
+        await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
+    prompt = llm.structured_calls[0]["prompt"]
+    assert f"## {REPO}\nHow the reader uses it: Parses untrusted files with it.\n[0]" in prompt
+    (post,) = _posts(mock_http)
+    assert "A parser hole is patched in (#3), see (2026)." in post
+
+
 async def test_failed_urgent_post_saves_nothing(mock_http):
     prev = {
         "last_digest": "2099-01-01T00:00:00+00:00",
@@ -164,8 +186,13 @@ async def test_digest_posts_pending_and_clears(mock_http):
     llm = FakeLLMAdapter()
     llm.queue_structured(BudgetedText(text="- Fixes B (#2)"))
     cfg = _cfg(digest="1w", urgent=False)
+    cfg["pull"][0]["release"]["context"] = "Embedded in a desktop app."
     async with aiohttp.ClientSession() as session:
         out = await process_releases_task(cfg, _state(prev), make_ctx(session, summarize=llm))
+    assert (
+        "How the reader uses Widget: Embedded in a desktop app."
+        in (llm.structured_calls[0]["instructions"])
+    )
     (post,) = _posts(mock_http)
     assert "## Widget · v2\n- Fixes B (#2)" in post
     assert out[NAME]["repos"][REPO]["pending"] == []
