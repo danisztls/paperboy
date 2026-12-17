@@ -154,7 +154,9 @@ tasks:
     pull:
       - feed:
           name: My Feed
-          url: https://example.com/feed.xml
+          url: https://example.com/feed.xml   # RSS/Atom, or an XML sitemap (a Google News one gives
+          #                         # titles; a plain one only dates, titles come from the page on summarize)
+          # match: "/articles/"     # optional — regex: keep only entries whose URL matches
           # period: 6h              # optional — overrides the task period for this feed only
           #                         # (same suffixes as the task period; the task wakes on the
           #                         #  shortest of its feeds' periods). Not allowed on digest tasks.
@@ -187,6 +189,10 @@ tasks:
       #     channel_id: UCxxxxxxxxxxxxxxxxxxxxxx  # → feeds/videos.xml?channel_id=<id>
       #     # skip: { shorts: false }   # optional — per-source overrides (also: ignore / description /
       #     #                           # title / summarize / curate / discord, same as a feed)
+      # - hackernews:            # sugar over feed: HN stories from the Algolia HN Search API
+      #     points: 20            # optional — votes a story needs to show up (default 20)
+      #     # A link post links its article; one without a link links its discussion, and its own
+      #     # text is its body (summarized without a fetch). Every story links its discussion.
     # push: needs a discord or an inbox target (or both). The first of the two listed is the
     # primary: items it fails to post are retried next run. Everything after it is best effort
     # and only gets what the primary delivered.

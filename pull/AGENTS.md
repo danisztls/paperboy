@@ -8,10 +8,18 @@ Source implementations. Each implements `pipeline.Source` and returns `PullResul
 
 A `youtube` pull item is **not** a separate source — `config.get_feeds` expands it into a `feed` dict (URL built from `channel_id`), so it flows through `RSSSource` unchanged. See `config/CLAUDE.md`.
 
+`_parse` picks the reader by what was fetched, so every kind below yields feedparser-shaped entries (`link`, `title`, `published_parsed`, `summary`) and the rest of `get_new_entries` is shared:
+
+- **Hacker News** (`hackernews.py`, URL under `hn.algolia.com/api/v1/search_by_date`, from the `hackernews` sugar): the Algolia HN Search API's newest stories with at least `points` votes, so a story shows up once it crosses the bar. A link post links its article; a post without one links its discussion and carries its own text as the body, flagged `body_is_content` (summarize reads it instead of fetching). Each entry's discussion is `comments`, which becomes the item's first `meta["links"]` entry ("Comments") unless it is the item's own URL — RSS `<comments>` gets the same. Fetched with the session's own agent, not the browser one.
+- **Sitemap** (`sitemap.py`, a `<urlset>` body): a Google News sitemap gives each URL its `news:title` and `news:publication_date`; a plain one only `lastmod`, so the entry is titled from its slug and flagged `title_from_page` (summarize swaps in the page's title). URLs without a date are dropped — nothing would tell a new page from the archive. A `<sitemapindex>` is a failed pull (point the feed at a child sitemap).
+- **RSS/Atom** via feedparser, otherwise.
+
+A feed's `match` regex keeps only entries whose URL matches; the rest never reach state. It is what makes a whole-site sitemap usable (`/the-batch/issue-`). The flags `body_is_content` / `title_from_page` carry onto `Item.meta`.
+
 - `feed_title` resolves `cfg.name → parsed.feed.title → url` and propagates through `PullResult.name` onto the feed dict in state.
 - A recognized feed with no entries is a successful pull, not a parse failure. feedparser flags `NonXMLContentType` on every feed here because it gets bytes with no Content-Type header, so that flag alone doesn't count as an error. HTML and truncated bodies still return `None`.
 - `current_items` dicts include `source_date` (ISO8601) when the entry has a pubDate/updated date.
-- Entry ID is `entry.link`; entries with no link or older than 7 days are skipped.
+- Entry ID is `entry.link`; entries with no link, not matching the feed's `match`, or older than 7 days are skipped.
 - Bodies are HTML-stripped (BeautifulSoup `get_text`) and Markdown-escaped, never truncated: each target cuts to its own limits (Discord in `push/discord.py`, the inbox in `push/inbox.py`), and the curate prompt to `CURATE_DESCRIPTION_MAX`.
 - `_entry_image` resolves a single image URL from feed metadata only, via fallback chain: `media_thumbnail` → `media_content` (medium `image` or `image/*` type) → `enclosures` (`image/*`) → `links` (`rel=enclosure`, `image/*`). It does not scrape `<img>` tags out of body HTML.
 - `get_new_entries` reads the **already-resolved** `ignore` / `skip` / `description` / `title` blocks off the feed cfg — `tasks/feeds.py:pull_feeds` merges the global→task→feed (+ youtube-scope) layers and injects them. The blocks:

@@ -13,6 +13,8 @@ from bs4 import BeautifulSoup
 from constants import BROWSER_USER_AGENT
 from pipeline import Item, PullResult, Source
 from process.filter_heuristic import apply_regex, regex_links, url_filtered
+from pull.hackernews import is_hackernews_url, parse_hits
+from pull.sitemap import parse_sitemap, sitemap_kind
 
 DEFAULT_ENTRY_MAX_AGE_SECONDS = 7 * 86400
 
@@ -98,6 +100,45 @@ async def _live_url_set(urls: list[str], session: aiohttp.ClientSession) -> set[
     return {u for u, live in zip(watch_urls, results) if live}
 
 
+async def _parse(url: str, content: bytes) -> tuple[str | None, list] | None:
+    """`(document title, entries)` of a fetched feed, HN response or sitemap; None if unparseable.
+
+    Entries are feedparser's, or dicts of the same shape from `pull.hackernews` and
+    `pull.sitemap`.
+    """
+    if is_hackernews_url(url):
+        entries = parse_hits(content)
+        return None if entries is None else ("Hacker News", entries)
+    kind = sitemap_kind(content)
+    if kind == "sitemapindex":
+        log.warning("%s is a sitemap index: point the feed at one of its sitemaps", url)
+        return None
+    if kind == "urlset":
+        entries = await asyncio.to_thread(parse_sitemap, content)
+        return None if entries is None else (None, entries)
+    parsed = await asyncio.to_thread(
+        feedparser.parse, content, response_headers={"content-location": url}
+    )
+    # We parse bytes without a Content-Type header, so feedparser flags NonXMLContentType on
+    # every feed. Only a recognized feed format with no other error is a valid empty feed.
+    is_empty_feed = parsed.get("version") and isinstance(
+        parsed.get("bozo_exception"), feedparser.NonXMLContentType
+    )
+    if parsed.bozo and not parsed.entries and not is_empty_feed:
+        log.warning("Failed to parse feed %s: %s", url, parsed.bozo_exception)
+        return None
+    return getattr(parsed.feed, "title", None), parsed.entries
+
+
+_ENTRY_FLAGS = ("body_is_content", "title_from_page")
+
+
+def _entry_meta(entry, links: list[dict]) -> dict:
+    meta: dict = {"links": links} if links else {}
+    meta.update({flag: True for flag in _ENTRY_FLAGS if entry.get(flag)})
+    return meta
+
+
 async def get_new_entries(
     feed_cfg: dict,
     seen: set[str],
@@ -115,8 +156,10 @@ async def get_new_entries(
     """
     url = feed_cfg["url"]
     log.debug("Fetching feed: %s", url)
+    # The HN API is no site turning machines away: it gets the session's own agent.
+    headers = {} if is_hackernews_url(url) else {"User-Agent": BROWSER_USER_AGENT}
     try:
-        async with session.get(url, headers={"User-Agent": BROWSER_USER_AGENT}) as resp:
+        async with session.get(url, headers=headers) as resp:
             if resp.status >= 400:
                 log.warning("Feed fetch failed %s: HTTP %d", url, resp.status)
                 return None
@@ -124,21 +167,13 @@ async def get_new_entries(
     except aiohttp.ClientError as exc:
         log.warning("Feed fetch error %s: %s", url, exc)
         return None
-    parsed = await asyncio.to_thread(
-        feedparser.parse, content, response_headers={"content-location": url}
-    )
-
-    # We parse bytes without a Content-Type header, so feedparser flags NonXMLContentType on
-    # every feed. Only a recognized feed format with no other error is a valid empty feed.
-    is_empty_feed = parsed.get("version") and isinstance(
-        parsed.get("bozo_exception"), feedparser.NonXMLContentType
-    )
-    if parsed.bozo and not parsed.entries and not is_empty_feed:
-        log.warning("Failed to parse feed %s: %s", url, parsed.bozo_exception)
+    parsed = await _parse(url, content)
+    if parsed is None:
         return None
+    doc_title, entries = parsed
 
-    feed_title = feed_cfg.get("name") or getattr(parsed.feed, "title", url)
-    log.debug("[%s] Total entries in feed: %d", feed_title, len(parsed.entries))
+    feed_title = feed_cfg.get("name") or doc_title or url
+    log.debug("[%s] Total entries in feed: %d", feed_title, len(entries))
 
     current_items = []
     unseen_raw = []
@@ -153,12 +188,13 @@ async def get_new_entries(
     skip_url_contains = skip.get("url_contains")
     skip_shorts = bool(skip.get("shorts"))
     skip_livestreams = bool(skip.get("livestreams"))
+    match = feed_cfg.get("match")
 
     now = datetime.now(UTC)
     _new_eligible = 0
-    for entry in parsed.entries:
+    for entry in entries:
         eid = entry.get("link")
-        if not eid:
+        if not eid or (match and not re.search(match, eid)):
             continue
         pt = entry.get("published_parsed") or entry.get("updated_parsed")
         published = datetime(*pt[:6], tzinfo=UTC) if pt else None
@@ -214,6 +250,8 @@ async def get_new_entries(
         body_soup = BeautifulSoup(raw_desc, "html.parser")
         body = body_soup.get_text().strip()
         links = regex_links(description_transform, body)
+        if (comments := entry.get("comments")) and comments != link:
+            links.insert(0, {"url": comments, "label": "Comments"})
         if ignore_description or description_transform:
             _orig_body = body
             body = "" if ignore_description else apply_regex(description_transform, body)
@@ -246,7 +284,7 @@ async def get_new_entries(
                 body=body,
                 image=_entry_image(entry),
                 published=published,
-                meta={"links": links} if links else {},
+                meta=_entry_meta(entry, links),
             )
         )
 

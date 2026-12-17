@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A personal notifier that posts to a notification inbox (and, for small use cases, Discord webhooks) on a cron schedule. Supported task types:
 
-- **RSS** — polls feeds, posts each new entry as its own message, tracks seen entries. A `youtube` pull item is sugar over `feed` (`config.get_feeds` builds the `videos.xml?channel_id=<id>` URL from `channel_id`); everything downstream treats it as a feed.
+- **RSS** — polls feeds, posts each new entry as its own message, tracks seen entries. A `youtube` pull item is sugar over `feed` (`config.get_feeds` builds the `videos.xml?channel_id=<id>` URL from `channel_id`); everything downstream treats it as a feed. A `hackernews` pull item is the same kind of sugar (HN stories over a vote threshold, from the Algolia HN Search API), and a feed URL may also be an XML sitemap (Google News or plain, narrowed by the feed's `match` regex); `pull/AGENTS.md`.
 - **Digest** — like RSS but all passing entries are collected into one briefing paragraph per topic: posted to the inbox as one message per topic, to Discord as a single text message (split on its 2000-char limit, `[Title](<url>)` to suppress link previews). No OG image fetching.
 - **Real-estate** — structured listings from real-estate portals. vasco's `realestate` adapter fetches (HTTP-first, auto-escalating to Camoufox browser on bot-blocked sites) and parses the source portal (vivareal) into normalized listing dicts; paperboy maps those to `Item`s and applies its own policy (`min_area_per_room`, `max_items`, dedup).
 - **Research** — an agentic loop over vasco's real search + `fetch`/`extract` (via vascod): the LLM searches, reads promising pages, then synthesizes a cited plain-text answer. DeepSeek primary, Gemini fallback. No provider `web_search`.
@@ -71,7 +71,7 @@ Source.pull()  →  process.summarize_items() + process.curate_items()  →  Tar
 - `pipeline.py` — `Source` / `Target` ABCs and data types: `Item`, `PullResult` (with optional `name`), `CurateResult` (carries `coverage`), `CoverageUpdate` (topic ledger update + digest paragraph), `MemoryParagraph` (`text` + `citations: list[int]`, the digest-render type), `PushContext`. To add a source (e.g. Reddit, YouTube), implement `Source`. To add a target (Telegram, email), implement `Target` — no changes to task orchestration needed.
 - `stats.py` — `print_stats(config, state)` builds a Rich table of per-task and per-source state (kind, period, last_run, estimated next_run, item counts) for `--stats` mode. Pure read-only: no network, no LLM, no state writes. `humanize_minutes` lives here (also used by `main._log_not_due`).
 - `util.py` — `utc_now_iso()` (the second-precision ISO timestamp used throughout state).
-- `constants.py` — `USER_AGENT` (`paperboy`, the shared session's, so the inbox, Discord, GitHub and the weather and finance APIs see who calls) and `BROWSER_USER_AGENT` (Firefox's, only for fetching feeds and YouTube watch pages, whose hosts turn machines away).
+- `constants.py` — `USER_AGENT` (`paperboy`, the shared session's, so the inbox, Discord, GitHub, the HN Search API and the weather and finance APIs see who calls) and `BROWSER_USER_AGENT` (Firefox's, only for fetching feeds and YouTube watch pages, whose hosts turn machines away).
 
 ### Subpackages
 

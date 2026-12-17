@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
 
+from pull.hackernews import api_url as hackernews_api_url
+
 _DURATION_UNITS = {"m": "minutes", "h": "hours"}
 _CALENDAR_UNITS = ("d", "w")
 
@@ -85,6 +87,7 @@ def task_kind(task_cfg: dict) -> str:
 
 
 _YT_FEED_URL = "https://www.youtube.com/feeds/videos.xml?channel_id={}"
+HACKERNEWS_DEFAULT_POINTS = 20
 
 
 def is_youtube_feed_url(url: str) -> bool:
@@ -106,6 +109,15 @@ def _youtube_to_feed(yt: dict) -> dict:
     return feed
 
 
+def _hackernews_to_feed(hn: dict) -> dict:
+    """Expand a `hackernews` pull item into a `feed` dict (sugar over feed): the URL asks
+    the Algolia HN Search API for the newest stories with at least `points` votes."""
+    feed = {k: v for k, v in hn.items() if k != "points"}
+    feed.setdefault("name", "Hacker News")
+    feed["url"] = hackernews_api_url(hn.get("points", HACKERNEWS_DEFAULT_POINTS))
+    return feed
+
+
 def get_feeds(task_cfg: dict) -> list[dict]:
     feeds: list[dict] = []
     for item in task_cfg.get("pull", []):
@@ -113,6 +125,8 @@ def get_feeds(task_cfg: dict) -> list[dict]:
             feeds.append(item["feed"])
         elif "youtube" in item:
             feeds.append(_youtube_to_feed(item["youtube"]))
+        elif "hackernews" in item:
+            feeds.append(_hackernews_to_feed(item["hackernews"] or {}))
     return feeds
 
 

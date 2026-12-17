@@ -305,10 +305,21 @@ class _FeedInbox(BaseModel):
     tags: _tags_up_to(8) = None
 
 
+def _check_regex(value: str | None) -> str | None:
+    if value is not None:
+        try:
+            re.compile(value)
+        except re.error as exc:
+            raise ValueError(f"invalid regex {value!r}: {exc}") from None
+    return value
+
+
 class _PullFeedItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = None
     url: str
+    # regex: keep only entries whose URL matches (e.g. a sitemap's articles)
+    match: Annotated[str | None, AfterValidator(_check_regex)] = None
     period: _Period = None  # overrides the task period for this feed only
     discord: _FeedDiscord = Field(default_factory=_FeedDiscord)
     inbox: _FeedInbox | None = None
@@ -330,6 +341,24 @@ class _PullYouTubeItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str | None = None
     channel_id: str
+    period: _Period = None  # overrides the task period for this feed only
+    discord: _FeedDiscord = Field(default_factory=_FeedDiscord)
+    inbox: _FeedInbox | None = None
+    ignore: _Ignore | None = None
+    skip: _Skip | None = None
+    description: _TextTransform | None = None
+    title: _TextTransform | None = None
+    summarize: bool | _Summarize | None = None
+    curate: _FeedCurate | None = None
+
+
+class _PullHackerNewsItem(BaseModel):
+    """Sugar over `feed`: Hacker News stories with at least `points` votes, read from the
+    Algolia HN Search API (the URL is built in `get_feeds`). Full feed parity, like `youtube`."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = None
+    points: int = Field(default=20, ge=1)
     period: _Period = None  # overrides the task period for this feed only
     discord: _FeedDiscord = Field(default_factory=_FeedDiscord)
     inbox: _FeedInbox | None = None
@@ -440,10 +469,23 @@ class _TaskReleases(BaseModel):
     instructions: str | None = None
 
 
+_PULL_KINDS = (
+    "feed",
+    "youtube",
+    "hackernews",
+    "research",
+    "realestate",
+    "weather",
+    "finance",
+    "release",
+)
+
+
 class _PullItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
     feed: _PullFeedItem | None = None
     youtube: _PullYouTubeItem | None = None
+    hackernews: _PullHackerNewsItem | None = None
     research: _PullResearchItem | None = None
     realestate: _PullRealestateItem | None = None
     weather: _PullWeatherItem | None = None
@@ -452,14 +494,11 @@ class _PullItem(BaseModel):
 
     @model_validator(mode="after")
     def _exactly_one(self):
-        present = [
-            k
-            for k in ("feed", "youtube", "research", "realestate", "weather", "finance", "release")
-            if k in self.model_fields_set
-        ]
+        present = [k for k in _PULL_KINDS if k in self.model_fields_set]
         if len(present) != 1:
             raise ValueError(
-                "each pull item must have exactly one key: 'feed', 'youtube', 'research', 'realestate', 'weather', 'finance' or 'release'"
+                "each pull item must have exactly one key: "
+                + ", ".join(f"'{k}'" for k in _PULL_KINDS)
             )
         return self
 
@@ -573,14 +612,17 @@ class _Task(BaseModel):
     @model_validator(mode="after")
     def _check_task(self):
         if self.kind == "digest" and any(
-            (item.feed is not None and item.feed.period is not None)
-            or (item.youtube is not None and item.youtube.period is not None)
+            (feed := item.feed or item.youtube or item.hackernews) is not None
+            and feed.period is not None
             for item in self.pull
         ):
             raise ValueError("digest tasks do not support per-feed period — set period on the task")
         has_research_pull = any(item.research is not None for item in self.pull)
-        # youtube is sugar over feed (get_feeds expands it), so it's feed-family for mixing.
-        has_feed_pull = any(item.feed is not None or item.youtube is not None for item in self.pull)
+        # youtube and hackernews are sugar over feed (get_feeds expands them): feed-family for mixing.
+        has_feed_pull = any(
+            item.feed is not None or item.youtube is not None or item.hackernews is not None
+            for item in self.pull
+        )
         has_realestate_pull = any(item.realestate is not None for item in self.pull)
         has_weather_pull = any(item.weather is not None for item in self.pull)
         has_finance_pull = any(item.finance is not None for item in self.pull)

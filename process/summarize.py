@@ -73,15 +73,26 @@ async def summarize_items(
     LLM mirror the content's language. `languages_by_id` maps item id → preferred
     YouTube transcript languages, passed to vascod (absent → vascod's default). Also fills Item.image with the article's
     og:image when the item had no image yet, piggybacking on the content fetch
-    vasco already performed. How a summary was made (model, tokens, latency, the sentences past
+    vasco already performed, and an item titled from its URL with the page's title. How a summary was made (model, tokens, latency, the sentences past
     the length floor) goes to the eval capture only: it is no reason the reader needs.
     """
 
-    async def _get_content(e: Item) -> tuple[str, str | None]:
-        fetched = await fetch_content(e.url, languages=(languages_by_id or {}).get(e.id))
-        if fetched:
-            return fetched[0], fetched[1]
-        return e.body, None
+    async def _get_content(e: Item) -> tuple[str, str | None, str | None]:
+        """`(content, og_image, page title)`. A post whose body is the content itself (an HN
+        post without a link) isn't fetched; the page title is read only for an item titled
+        from its URL (`title_from_page`, a plain sitemap's entries)."""
+        if e.meta.get("body_is_content"):
+            return e.body, None, None
+        languages = (languages_by_id or {}).get(e.id)
+        if e.meta.get("title_from_page"):
+            fetched = await fetch_content_with_title(e.url, languages=languages)
+            if fetched:
+                return fetched[0], fetched[2], fetched[1] or None
+        else:
+            fetched = await fetch_content(e.url, languages=languages)
+            if fetched:
+                return fetched[0], fetched[1], None
+        return e.body, None, None
 
     if handle is None:
         log.error("Summarize skipped — summarize.model is not configured")
@@ -89,14 +100,14 @@ async def summarize_items(
 
     async def _fetch_and_summarize(
         e: Item,
-    ) -> tuple[Item, str | None, str | None, str | None, dict | None]:
-        content, og_image = await _get_content(e)
+    ) -> tuple[Item, str | None, str | None, str | None, str | None, dict | None]:
+        content, og_image, page_title = await _get_content(e)
         if not content:
-            return e, None, None, None, None
+            return e, None, None, None, page_title, None
         trace: dict = {}
         try:
             summary = await summarize_entry(
-                e.title,
+                page_title or e.title,
                 content,
                 handle.adapter,
                 model=handle.model,
@@ -108,7 +119,7 @@ async def summarize_items(
         except Exception as exc:
             log.error("summarize_entry failed for %s: %s", e.url, exc)
             summary = None
-        return e, content, summary, og_image, trace
+        return e, content, summary, og_image, page_title, trace
 
     def _dedup_key(e: Item) -> str:
         return e.url or f"__no_url__:{e.id}"
@@ -124,9 +135,9 @@ async def summarize_items(
 
     results = await asyncio.gather(*[_fetch_and_summarize(e) for e in unique])
 
-    by_key: dict[str, tuple[str | None, str | None]] = {}
-    for e, content, summary, og_image, trace in results:
-        by_key[_dedup_key(e)] = (summary, og_image)
+    by_key: dict[str, tuple[str | None, str | None, str | None]] = {}
+    for e, content, summary, og_image, page_title, trace in results:
+        by_key[_dedup_key(e)] = (summary, og_image, page_title)
         if collector and trace is not None:
             collector.record_summarization(
                 item_id=e.id,
@@ -146,8 +157,10 @@ async def summarize_items(
 
     updated: dict[str, Item] = {}
     for e in items:
-        summary, og_image = by_key.get(_dedup_key(e), (None, None))
+        summary, og_image, page_title = by_key.get(_dedup_key(e), (None, None, None))
         fields: dict = {}
+        if page_title:
+            fields["title"] = page_title
         if summary:
             fields["summary"] = summary
         if og_image and not e.image:

@@ -11,7 +11,7 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 
 - `Period` dataclass + `parse_period`, `parse_color`.
 - `task_kind` (returns explicit `kind:` key if present; otherwise infers from the `pull` list: `realestate`/`research`/`weather`/`finance` item → that kind, a `release` item → `releases`, else feeds).
-- Accessors over raw config dicts: `get_feeds` (expands `youtube` sugar), `get_realestate_cfgs`, `get_discord_cfg`, `get_inbox_cfg`, `get_research_cfg`, `get_weather_cfg`, `get_finance_cfg`, `get_release_cfgs`, `get_file_path`, `get_api_key_for_provider`.
+- Accessors over raw config dicts: `get_feeds` (expands `youtube` and `hackernews` sugar), `get_realestate_cfgs`, `get_discord_cfg`, `get_inbox_cfg`, `get_research_cfg`, `get_weather_cfg`, `get_finance_cfg`, `get_release_cfgs`, `get_file_path`, `get_api_key_for_provider`.
 - `is_youtube_feed_url` (URL-prefix test gating the `youtube:` scope).
 
 ## `schema.py` — Pydantic validation
@@ -30,6 +30,12 @@ Config loading, primitives/accessors, and validation. `__init__.py` only re-expo
 ## `youtube` pull source — sugar over `feed`
 
 A `pull: - youtube: {channel_id, name?, …}` item is **not** a separate `Source`. `get_feeds` expands it via `_youtube_to_feed` into a normal `feed` dict — the URL is built from `channel_id` as `https://www.youtube.com/feeds/videos.xml?channel_id=<id>` (byte-identical to the verbose form, so feed state keyed by url is preserved). All five `get_feeds` callers (processing, due-checks, regen-state, stats) and the whole RSS pipeline therefore work unchanged; `task_kind` returns `feeds` for a youtube-only task. `_PullYouTubeItem` has full feed parity (`discord`, `ignore`, `skip`, `description`, `title`, `summarize`, `curate`) with `channel_id` replacing `url`; `_youtube_to_feed` carries every key through unchanged (no key lifting). The entry is itself a YouTube feed, so its `ignore`/`skip` apply directly and the global `youtube:` scope merges in.
+
+## `hackernews` pull source — sugar over `feed`
+
+`pull: - hackernews: {points?, name?, …}` expands in `get_feeds` via `_hackernews_to_feed` into a feed whose URL is the Algolia HN Search API query for the newest stories with at least `points` votes (`pull.hackernews.api_url`, default `HACKERNEWS_DEFAULT_POINTS` 20) and whose `name` defaults to "Hacker News". `_PullHackerNewsItem` has the same feed parity as `_PullYouTubeItem`. Feed state is keyed by that URL, so changing `points` starts a new feed state.
+
+A feed's `match` (`_PullFeedItem`, a regex checked at validation) keeps only entries whose URL matches; see `pull/AGENTS.md` for sitemaps.
 
 **Naming:** `youtube` is used in two distinct schema positions — the _pull source_ (`pull: - youtube:`, model `_PullYouTubeItem`) and the _scope block_ (`youtube: {ignore, skip}` at global/task/feed, model `_YouTube`, applied only to YouTube feeds via `is_youtube_feed_url`). Different models, different locations; not a conflict.
 
