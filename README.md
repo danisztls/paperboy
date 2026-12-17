@@ -90,8 +90,8 @@ systemctl --user enable --now paperboy.timer
 After editing a unit in the repo, run `systemctl --user daemon-reload`. Note that the units assume
 the repo lives at `~/Dev/cli/paperboy` (`WorkingDirectory`); adjust if yours is elsewhere.
 
-`paperboy.service` gates on vascod's socket and RSSHub being reachable before running, so the
-boot-time catch-up run (`Persistent=true`) doesn't fire before its dependencies are up. Its socket
+`paperboy.service` gates on vascod's socket before running, so the boot-time catch-up run
+(`Persistent=true`) doesn't fire before vascod is up. Its socket
 path must stay in sync with `process/_vasco.py:_socket_path()`.
 
 Cron works too, if you'd rather not use systemd:

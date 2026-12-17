@@ -4,10 +4,6 @@
 
 - Decided against: a per-ticker `key` for finance monitor alerts. Replacing a ticker's earlier alert would delete the history of its moves through the day, which is worth keeping.
 
-## Sources
-
-- [ ] **Replace RSSHub with a page source over vasco.** Six feeds go through a local RSSHub (`127.0.0.1:1200`): Anthropic News, Engineering, Research and Red, The Batch, AP News. Its descriptions are whole articles. A `page: {name, url}` pull item would list the site's article links with vasco's `map` (its feed, sitemap or links from the listing page), fetch each new one through vascod (already used for summaries) for its title and text, and on its first run record what's there without posting, as releases do. `map` gives most links no date, so an item is dated when first seen. First check with `vasco map` that each of the six sites lists its articles cleanly; AP News is the likeliest to resist.
-
 ## Feedback
 
 Collecting since 2026-12-14 from curated tasks, since 2026-12-15 from every task: each inbox message (items, and digest topics, now one message each) asks for like/dislike and a note, and the sent log keeps the body shown, so summaries and reports can be judged as well as curation; each run adds the answers to `<state_dir>/feedback/answers.jsonl`, joined with the sent log, one per message (`push/CLAUDE.md`, `feedback.py`); an answer is deleted from it once acted on. Nothing in the code uses them yet: feedback changes the rules, it is not memory the curator keeps. Uses, most valuable first:
