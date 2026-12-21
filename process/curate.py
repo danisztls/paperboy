@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from pipeline import Citation, CoverageUpdate, CurateResult, Item
 from process.recall import render_topic
 from providers.llm.base import LLMAdapter, ModelHandle
+from transient import TRANSIENT
 
 log = logging.getLogger(__name__)
 
@@ -295,7 +296,7 @@ async def curate_entries(
         trace=trace,
     )
     if decisions is None:
-        log.error("%sLLM filter returned no parseable response", prefix_tag)
+        log.error("%sLLM filter returned no parseable response", prefix_tag, extra=TRANSIENT)
         return None
     return _parse_decisions(decisions, prefix_tag, total, trace)
 
@@ -434,7 +435,9 @@ async def curate_entries_agentic(
         "", FilterDecisions, model=model, messages=convo, reasoning=reasoning, trace=trace
     )
     if decisions is None:
-        log.error("%sLLM agentic filter returned no parseable response", prefix_tag)
+        log.error(
+            "%sLLM agentic filter returned no parseable response", prefix_tag, extra=TRANSIENT
+        )
         return None
     return _parse_decisions(decisions, prefix_tag, total, trace)
 
@@ -565,7 +568,11 @@ async def curate_items(
     if llm_return is None:
         if collector and trace is not None:
             _record_trace(collector, trace, model=handle.model, parsed=[], memory=None)
-        log.error("Filter failed twice — treating all items as passing")
+        log.error(
+            "[%s] Filter failed twice — treating all items as passing",
+            task_name or "?",
+            extra=TRANSIENT,
+        )
         return CurateResult(items=all_items, coverage=None, cite_map=cite_map)
 
     raw_results, coverage = llm_return

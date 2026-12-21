@@ -19,6 +19,7 @@ from urllib.parse import urljoin
 
 from pipeline import Item, PullResult
 from process._vasco import fetch_listings
+from transient import TRANSIENT
 
 log = logging.getLogger(__name__)
 
@@ -196,7 +197,7 @@ async def pull_realestate(
         log.debug("[realestate] %s → %s", label, url)
 
         if env is None:
-            log.error("[realestate] %s: failed to fetch %s", label, url)
+            log.error("[realestate] %s: failed to fetch %s", label, url, extra=TRANSIENT)
             results[url] = None
             continue
 

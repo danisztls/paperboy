@@ -51,7 +51,9 @@ PACE_SECONDS = 1.0
 
 
 class InboxError(Exception):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # the inbox's HTTP answer, for telling a hiccup from a refusal
 
 
 def server(global_inbox: dict | None, inbox: dict | None = None) -> tuple[str, str]:
@@ -353,12 +355,14 @@ async def _post(
                 await asyncio.sleep(retry_after)
                 continue
             if resp.status != 200:
-                raise InboxError(f"inbox answered {resp.status}: {await _reason(resp)}")
+                raise InboxError(
+                    f"inbox answered {resp.status}: {await _reason(resp)}", resp.status
+                )
             data = await resp.json(content_type=None)
             for warning in data.get("warnings") or []:
                 log.warning("Inbox: %s", warning)
             return data.get("id", "")
-    raise InboxError("inbox still rate limited after a retry")
+    raise InboxError("inbox still rate limited after a retry", 429)
 
 
 async def _reason(resp: aiohttp.ClientResponse) -> str:
@@ -385,7 +389,7 @@ class InboxItemTarget(Target):
                 await post_to_inbox(session, cfg, envelope)
                 log.debug("[%s] Posted to inbox: %s", item.source, item.title[:80])
             except (InboxError, aiohttp.ClientError, TimeoutError) as exc:
-                log.error("Inbox post failed for %s: %s", item.id, exc)
+                log.error("Inbox post failed for %s: %r", item.id, exc)
                 failed.add(item.url or item.id)
                 continue
             sent.append(
@@ -429,7 +433,7 @@ class InboxDigestTarget(Target):
             try:
                 await post_to_inbox(session, cfg, envelope)
             except (InboxError, aiohttp.ClientError, TimeoutError) as exc:
-                log.error("[%s] Inbox digest post failed for %s: %s", name, ident, exc)
+                log.error("[%s] Inbox digest post failed for %s: %r", name, ident, exc)
                 refused = exc
                 continue
             cites = [c for n in para.citations if (c := (ctx.cite_map or {}).get(n))]

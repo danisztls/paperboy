@@ -22,6 +22,8 @@ from urllib.parse import quote
 
 import aiohttp
 
+from transient import is_transient, transient_status
+
 log = logging.getLogger(__name__)
 
 _COPOM_URL = "https://www.bcb.gov.br/api/servico/sitebcb/historicotaxasjuros"
@@ -49,12 +51,17 @@ async def _get_json(
     try:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
             if resp.status != 200:
-                log.error("[macro] %s returned HTTP %s", label, resp.status)
+                log.error(
+                    "[macro] %s returned HTTP %s",
+                    label,
+                    resp.status,
+                    extra={"transient": transient_status(resp.status)},
+                )
                 return None
             return await resp.json(content_type=None)
     except Exception as exc:
         text = str(exc).replace(secret, "***") if secret else str(exc)
-        log.error("[macro] %s failed: %s", label, text)
+        log.error("[macro] %s failed: %s", label, text, extra={"transient": is_transient(exc)})
         return None
 
 

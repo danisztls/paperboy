@@ -30,6 +30,8 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from transient import TRANSIENT
+
 from .base import LLMAdapter, LLMResponse, reasoning_level, timed_call
 
 DEFAULT_MODEL = "sonnet"
@@ -170,7 +172,7 @@ class ClaudeCliAdapter(LLMAdapter):
         except TimeoutError:
             proc.kill()
             await proc.wait()
-            log.error("claude -p timed out after %ss", timeout)
+            log.error("claude -p timed out after %ss", timeout, extra=TRANSIENT)
             return None
         if proc.returncode != 0:
             detail = (err or b"").decode("utf-8", "replace").strip()[:500]

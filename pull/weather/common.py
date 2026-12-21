@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 import aiohttp
 
+from transient import transient_status
+
 log = logging.getLogger(__name__)
 
 _DISPLAY_HOURS = tuple(range(5, 24, 2))  # 5, 7, 9 … 23 — every 2h
@@ -218,9 +220,14 @@ async def get_json(session: aiohttp.ClientSession, url: str, label: str) -> dict
     try:
         async with session.get(url) as resp:
             if resp.status != 200:
-                log.error("[weather] %s returned HTTP %s", label, resp.status)
+                log.error(
+                    "[weather] %s returned HTTP %s",
+                    label,
+                    resp.status,
+                    extra={"transient": transient_status(resp.status)},
+                )
                 return None
             return await resp.json()
     except Exception as exc:
-        log.error("[weather] %s HTTP error: %s", label, exc)
+        log.error("[weather] %s HTTP error: %r", label, exc)
         return None

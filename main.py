@@ -280,7 +280,8 @@ async def _async_main(args: argparse.Namespace) -> None:
         if not analysis:
             await collect_feedback(session, config, ctx.feedback_dir)
 
-        # Every ERROR logged while tasks run (task crashes included) goes to the ops channel.
+        # Every ERROR logged while tasks run (task crashes included) goes to the ops channel,
+        # a transient one only once it persists.
         errors = ErrorBuffer()
         logging.getLogger().addHandler(errors)
         try:
@@ -305,7 +306,14 @@ async def _async_main(args: argparse.Namespace) -> None:
 
         save_state(state_path, state)
         log.info("Done. State saved to %s", state_path)
-        await report_errors(session, config, errors, run_local.strftime("%Y-%m-%d %H:%M"), log_path)
+        await report_errors(
+            session,
+            config,
+            errors,
+            run_local.strftime("%Y-%m-%d %H:%M"),
+            log_path,
+            state_dir=state_path.parent,
+        )
 
 
 # --- One-shot CLI modes ---

@@ -90,7 +90,7 @@ async def pull_feeds(
     filter_log_map: dict[str, dict] = {}
     for fc, item in zip(feed_cfgs, results):
         if isinstance(item, Exception):
-            log.error("Feed fetch failed for %s: %s: %s", fc["url"], type(item).__name__, item)
+            log.error("Feed fetch failed for %s: %r", fc["url"], item)
             continue
         pull_result, filter_log = item
         fetch_map[fc["url"]] = pull_result

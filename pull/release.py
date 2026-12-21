@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import aiohttp
 
 from constants import USER_AGENT
+from transient import transient_status
 
 log = logging.getLogger(__name__)
 
@@ -133,7 +134,12 @@ async def fetch_releases(repo: str, session: aiohttp.ClientSession) -> list[Rele
     try:
         async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(30)) as resp:
             if resp.status != 200:
-                log.error("[%s] GitHub releases: HTTP %d", repo, resp.status)
+                log.error(
+                    "[%s] GitHub releases: HTTP %d",
+                    repo,
+                    resp.status,
+                    extra={"transient": transient_status(resp.status)},
+                )
                 return None
             data = await resp.json()
     except (aiohttp.ClientError, TimeoutError, ValueError) as exc:

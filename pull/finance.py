@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 
 from pipeline import Item, PullResult, Source
+from transient import TRANSIENT
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ def _fetch_quote_with_history(ticker: str) -> Quote | None:
         t = yf.Ticker(ticker)
         hist = t.history(period="1y", auto_adjust=True)
         if hist.empty:
-            log.error("[finance] %s returned no history", ticker)
+            log.error("[finance] %s returned no history", ticker, extra=TRANSIENT)
             return None
         price = float(hist["Close"].iloc[-1])
         # iloc[-6] = 5 trading days ago (≈ 1 trading week back from today's close)
@@ -96,7 +97,7 @@ def _fetch_quote_with_history(ticker: str) -> Quote | None:
             unit=_unit(t),
         )
     except Exception as exc:
-        log.error("[finance] yfinance failed for %s: %s", ticker, exc)
+        log.error("[finance] yfinance failed for %s: %r", ticker, exc, extra=TRANSIENT)
         return None
 
 
@@ -117,7 +118,7 @@ def _fetch_quote_fast(ticker: str) -> Quote | None:
         info = t.fast_info
         price = info.last_price
         if price is None:
-            log.error("[finance] %s has no last_price", ticker)
+            log.error("[finance] %s has no last_price", ticker, extra=TRANSIENT)
             return None
         return Quote(
             ticker=ticker,
@@ -129,7 +130,7 @@ def _fetch_quote_fast(ticker: str) -> Quote | None:
             day_open=_day_open(info),
         )
     except Exception as exc:
-        log.error("[finance] yfinance fast_info failed for %s: %s", ticker, exc)
+        log.error("[finance] yfinance fast_info failed for %s: %r", ticker, exc, extra=TRANSIENT)
         return None
 
 
@@ -333,7 +334,7 @@ async def _pull_report(report_cfg: dict, source: str) -> PullResult | None:
         return None
     quotes = await _fetch_quotes(tickers, with_history=True)
     if all(q is None for q in quotes.values()):
-        log.error("[finance] All quotes failed for report task")
+        log.error("[finance] All quotes failed for report task", extra=TRANSIENT)
         return None
     now_local = datetime.now().astimezone()
     item = Item(
@@ -361,7 +362,7 @@ async def _pull_macro(
     for region in regions:
         body = await macro.REGIONS[region](session, now_local.date(), keys)
         if body is None:
-            log.error("[finance] Macro report for %s: every source failed", region)
+            log.error("[finance] Macro report for %s: every source failed", region, extra=TRANSIENT)
             continue
         items.append(
             Item(

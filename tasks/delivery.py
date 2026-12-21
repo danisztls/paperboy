@@ -25,6 +25,7 @@ from push.discord import (
 from push.file import FileDigestTarget, FileItemTarget
 from push.inbox import InboxDigestTarget, InboxItemTarget
 from tasks.context import RunContext
+from transient import TRANSIENT
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +123,8 @@ async def deliver_text(
     if failed is None:
         return False
     if failed and retry:
-        log.error("[%s] Report not posted — state not saved, retrying next run", name)
+        log.error(
+            "[%s] Report not posted — state not saved, retrying next run", name, extra=TRANSIENT
+        )
         return False
     return True
