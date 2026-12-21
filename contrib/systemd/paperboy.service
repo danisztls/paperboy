@@ -10,6 +10,9 @@ WorkingDirectory=%h/Dev/cli/paperboy
 # run (timer Persistent=true) doesn't fire before it is up.
 # The socket path must track process/_vasco.py:_socket_path() — same override, same default.
 ExecStartPre=/bin/sh -c 'sock="${VASCO_SERVICE_SOCKET:-${XDG_RUNTIME_DIR}/vasco/vascod.sock}"; for i in $(seq 1 60); do [ -S "$sock" ] && exit 0; sleep 2; done; echo "paperboy: vascod not ready after 120s, proceeding anyway" >&2'
+# Wait (up to ~60s) for DNS: the timer fires the moment the machine resumes from suspend,
+# before the network is back, and network-online.target only gates boot, not resume.
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 30); do getent ahosts github.com >/dev/null && exit 0; sleep 2; done; echo "paperboy: DNS not ready after 60s, proceeding anyway" >&2'
 ExecStart=%h/.local/bin/uv run main.py
 
 [Install]
