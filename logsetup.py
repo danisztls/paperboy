@@ -26,13 +26,13 @@ APP_LOGGERS = (
 )
 
 # Third-party SDK chatter we never want in our logs:
-# - httpx/httpcore: per-request transport lines
+# - httpx/httpcore and their successors httpx2/httpcore2: per-request transport lines
 # - openai: "Retrying request to /chat/completions in N seconds" (the SDK's own
 #   transient-failure retries; the real outcome is logged by timed_call + the
 #   FallbackAdapter, so these are redundant noise)
 # - google_genai: "AFC is enabled with max remote calls: 10." (Automatic Function
 #   Calling notice emitted on every Gemini call)
-_NOISY_LOGGERS = ("httpx", "httpcore", "openai", "google_genai")
+_NOISY_LOGGERS = ("httpx", "httpcore", "httpx2", "httpcore2", "openai", "google_genai")
 
 _FILE_FORMAT = logging.Formatter(
     "%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S"

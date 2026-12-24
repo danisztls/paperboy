@@ -11,9 +11,11 @@ Real RSSSource, Discord*Target, File*Target run unchanged.
 """
 
 import pathlib
+from types import SimpleNamespace
 from typing import TypeVar
 
 import pytest
+from aiohttp import ClientResponse
 from aioresponses import aioresponses
 from pydantic import BaseModel
 
@@ -193,8 +195,17 @@ def _no_pacing(monkeypatch):
     monkeypatch.setattr("push.discord.CHUNK_PACE_SECONDS", 0)
 
 
+class _MockResponse(ClientResponse):
+    """aioresponses 0.7.9 (latest) doesn't pass the `stream_writer` that aiohttp 3.14 requires."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("stream_writer", SimpleNamespace(output_size=0))
+        super().__init__(*args, **kwargs)
+
+
 @pytest.fixture
-def mock_http():
+def mock_http(monkeypatch):
+    monkeypatch.setattr("aioresponses.core.ClientResponse", _MockResponse)
     with aioresponses() as m:
         yield m
 
