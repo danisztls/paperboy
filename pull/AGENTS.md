@@ -6,7 +6,7 @@ Source implementations. Each implements `pipeline.Source` and returns `PullResul
 
 `RSSSource(Source)` wraps `get_new_entries(feed_cfg, seen, session)`, returning `(feed_title, current_items, new_entries: list[Item])` or `None` on parse failure.
 
-A `youtube` pull item is **not** a separate source — `config.get_feeds` expands it into a `feed` dict (URL built from `channel_id`), so it flows through `RSSSource` unchanged. See `config/CLAUDE.md`.
+A `youtube` pull item is **not** a separate source — `config.get_feeds` expands it into a `feed` dict (URL built from `channel_id`), so it flows through `RSSSource` unchanged. See `config/AGENTS.md`.
 
 `_parse` picks the reader by what was fetched, so every kind below yields feedparser-shaped entries (`link`, `title`, `published_parsed`, `summary`) and the rest of `get_new_entries` is shared:
 

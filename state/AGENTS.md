@@ -1,6 +1,6 @@
 # state/
 
-State I/O and schema migrations. State shape canonical reference lives in the root `CLAUDE.md`.
+State I/O and schema migrations. State shape canonical reference lives in the root `AGENTS.md`.
 
 ## `__init__.py`
 
